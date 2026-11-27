@@ -27,4 +27,11 @@ public interface DepotRechercheSauvegardee extends JpaRepository<RechercheSauveg
               and p.id <> :donneurId
             """)
     List<RechercheSauvegardee> findCandidatesPourNotification(@Param("donneurId") Long donneurId);
+
+    /** Recherches à rattraper : notifications actives sur la recherche et le compte. */
+    @Query("""
+            select r from RechercheSauvegardee r join fetch r.proprietaire p
+            where r.notificationsActivees = true and p.notificationsActivees = true
+            """)
+    List<RechercheSauvegardee> findActivesPourRattrapage();
 }

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Mes notifications — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page">
+    <h1>Mes notifications</h1>
+    <p class="boutons">
+        <a th:href="${nonLuesSeulement} ? @{/moi/notifications} : @{/moi/notifications(lue=false)}"
+           th:text="${nonLuesSeulement} ? 'Afficher toutes' : 'Seulement les non lues'">Seulement les non lues</a>
+        <a th:href="@{/moi/recherches}">Gérer mes recherches et leurs notifications</a>
+    </p>
+
+    <p class="vide" th:if="${notifications.isEmpty()}">Aucune notification.</p>
+    <ul class="liste-recherches">
+        <li class="carte" th:each="notification, i : ${notifications}" th:classappend="${notification.lue} ? 'lue' : 'non-lue'">
+            <p class="carte-titre">
+                <strong th:unless="${notification.lue}">Nouveau · </strong>
+                <a th:if="${notification.annonceId != null}" th:href="@{/annonces/{id}(id=${notification.annonceId})}"
+                   th:text="${notification.texte}">Nouvelle annonce</a>
+                <a th:if="${notification.conversationId != null}"
+                   th:href="@{/conversations/{id}(id=${notification.conversationId})}" th:text="${notification.texte}">Message</a>
+            </p>
+            <p class="carte-date"><time th:datetime="${notification.dateCreation}"
+                                        th:text="${@dates.jourHeure(notification.dateCreation)}">1 janvier</time></p>
+            <div class="boutons">
+                <form th:unless="${notification.lue}" th:action="@{/moi/notifications/{id}(id=${notification.id})}"
+                      method="post" class="en-ligne">
+                    <input type="hidden" name="_method" value="PATCH">
+                    <input type="hidden" name="_etag" th:value="${etags[i.index]}">
+                    <input type="hidden" name="lue" value="true">
+                    <button type="submit" class="lien">Marquer comme lue</button>
+                </form>
+                <form th:action="@{/moi/notifications/{id}(id=${notification.id})}" method="post" class="en-ligne">
+                    <input type="hidden" name="_method" value="DELETE">
+                    <input type="hidden" name="_etag" th:value="${etags[i.index]}">
+                    <button type="submit" class="lien">Supprimer</button>
+                </form>
+            </div>
+        </li>
+    </ul>
+    <form th:unless="${notifications.isEmpty()}" th:action="@{/moi/notifications}" method="post">
+        <input type="hidden" name="_method" value="DELETE">
+        <button type="submit" class="bouton danger">Vider mes notifications</button>
+    </form>
+    <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
+</div>
+</body>
+</html>

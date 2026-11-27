@@ -156,3 +156,6 @@ form.favori { margin-block: var(--espace); }
 
 .liste-recherches { list-style: none; padding: 0; display: grid; gap: var(--espace); }
 .liste-recherches h2 { margin: 0; }
+
+.non-lue { border-left: 4px solid var(--accent); }
+.lue { opacity: .85; }

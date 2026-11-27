@@ -12,6 +12,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import org.hibernate.annotations.OptimisticLock;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
@@ -54,7 +55,11 @@ public class RechercheSauvegardee extends EntiteBase {
     @Column(name = "date_modification", nullable = false)
     private Instant dateModification;
 
-    /** Borne du rattrapage : annonces publiées après cet instant non encore examinées. */
+    /**
+     * Borne du rattrapage : annonces publiées après cet instant non encore examinées.
+     * Donnée technique : sa mise à jour n'incrémente pas la version (ni l'ETag) de la recherche.
+     */
+    @OptimisticLock(excluded = true)
     @Column(name = "derniere_verification")
     private Instant derniereVerification;
 
@@ -83,6 +88,15 @@ public class RechercheSauvegardee extends EntiteBase {
 
     public void marquerVerifiee(Instant instant) {
         this.derniereVerification = instant;
+    }
+
+    /**
+     * Règle de notification : notifications actives sur la recherche <b>et</b> sur le
+     * compte du propriétaire, et propriétaire distinct du donneur de l'annonce.
+     */
+    public boolean peutNotifierPour(Long donneurId) {
+        return notificationsActivees && proprietaire.isNotificationsActivees()
+                && !proprietaire.getId().equals(donneurId);
     }
 
     public boolean appartientA(Long utilisateurId) {

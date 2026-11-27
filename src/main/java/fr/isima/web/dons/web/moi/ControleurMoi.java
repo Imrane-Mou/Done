@@ -3,6 +3,7 @@ package fr.isima.web.dons.web.moi;
 import fr.isima.web.dons.config.ConfigurationCache;
 import fr.isima.web.dons.domaine.Utilisateur;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
+import fr.isima.web.dons.service.ServiceNotification;
 import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.service.VersionAttendue;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
@@ -51,9 +52,11 @@ public class ControleurMoi {
     static final MediaType[] PRODUITS_HAL = {TypesMedias.HAL_TYPE, TypesMedias.HAL_FORMS_TYPE, MediaType.APPLICATION_JSON};
 
     private final ServiceUtilisateur service;
+    private final ServiceNotification serviceNotification;
 
-    public ControleurMoi(ServiceUtilisateur service) {
+    public ControleurMoi(ServiceUtilisateur service, ServiceNotification serviceNotification) {
         this.service = service;
+        this.serviceNotification = serviceNotification;
     }
 
     @GetMapping(produces = {TypesMedias.HAL, TypesMedias.HAL_FORMS, MediaType.APPLICATION_JSON_VALUE})
@@ -72,12 +75,15 @@ public class ControleurMoi {
     public String tableauDeBordHtml(@AuthenticationPrincipal UtilisateurAuthentifie moi, Model modele,
                                     ServletWebRequest requete) {
         Utilisateur utilisateur = service.parId(moi.getId());
+        long nonLues = serviceNotification.compterNonLues(moi.getId());
         String etag = etag(utilisateur, "html");
-        if (Conditionnel.nonModifie(requete, etag, utilisateur.getDateModification(), ConfigurationCache.PRIVE)) {
+        // Le compteur de notifications fait partie de la page : il entre dans le validateur.
+        if (Conditionnel.nonModifie(requete, etag.replace("-html", "-html-n" + nonLues),
+                utilisateur.getDateModification(), ConfigurationCache.PRIVE)) {
             return null;
         }
         Conditionnel.cache(requete, ConfigurationCache.PRIVE);
-        modele.addAttribute("profil", ModificationProfil.depuis(utilisateur));
+        modele.addAttribute("profil", ModificationProfil.depuis(utilisateur)).addAttribute("nonLues", nonLues);
         return vue(modele, utilisateur, etag);
     }
 
@@ -100,6 +106,7 @@ public class ControleurMoi {
                                                  HttpServletRequest requete, Model modele) {
         if (erreurs.hasErrors()) {
             Utilisateur utilisateur = service.parId(moi.getId());
+            modele.addAttribute("nonLues", serviceNotification.compterNonLues(moi.getId()));
             ModelAndView vue = new ModelAndView(vue(modele, utilisateur, requete.getHeader(HttpHeaders.IF_MATCH)),
                     modele.asMap());
             vue.setStatus(HttpStatus.BAD_REQUEST);
@@ -139,6 +146,7 @@ public class ControleurMoi {
                 Link.of(linkTo(ControleurLot.class).toUriComponentsBuilder().queryParam("donneur", "moi")
                         .build().toUriString(), "mes-lots"),
                 linkTo(ControleurFavori.class).withRel("mes-favoris"),
-                linkTo(ControleurRechercheSauvegardee.class).withRel("mes-recherches"));
+                linkTo(ControleurRechercheSauvegardee.class).withRel("mes-recherches"),
+                linkTo(ControleurNotification.class).withRel("mes-notifications"));
     }
 }

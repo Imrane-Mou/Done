@@ -22,7 +22,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
+import fr.isima.web.dons.service.evenement.AnnoncePubliee;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -52,6 +54,8 @@ class ServiceAnnonceTest {
     private DepotMotCle depotMotCle;
     @Mock
     private DepotUtilisateur depotUtilisateur;
+    @Mock
+    private ApplicationEventPublisher evenements;
 
     private ServiceAnnonce service;
     private Utilisateur marie;
@@ -59,7 +63,7 @@ class ServiceAnnonceTest {
 
     @BeforeEach
     void preparer() {
-        service = new ServiceAnnonce(depot, depotMotCle, depotUtilisateur, Clock.fixed(MAINTENANT, ZoneOffset.UTC));
+        service = new ServiceAnnonce(depot, depotMotCle, depotUtilisateur, evenements, Clock.fixed(MAINTENANT, ZoneOffset.UTC));
         marie = avecId(new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie"), 1L);
         paul = avecId(new Utilisateur("paul", "paul@exemple.fr", "hash", "Paul"), 2L);
         lenient().when(depot.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
@@ -250,5 +254,33 @@ class ServiceAnnonceTest {
         assertThatThrownBy(() -> service.remplacer(ID_ANNONCE, paul.getId(),
                 VersionAttendue.parmi(Set.of(2L)), donnees(null, Set.of())))
                 .isInstanceOf(AccesRefuseException.class);
+    }
+
+    @Test
+    void creer_publiee_evenementDePublication() {
+        when(depot.saveAndFlush(any())).thenAnswer(i -> avecId(i.getArgument(0), 99L));
+
+        service.creer(1L, donnees(StatutAnnonce.PUBLIEE, Set.of()));
+
+        verify(evenements).publishEvent(new AnnoncePubliee(99L, 1L));
+    }
+
+    @Test
+    void creer_brouillon_aucunEvenement() {
+        service.creer(1L, donnees(null, Set.of()));
+        verify(evenements, never()).publishEvent(any());
+    }
+
+    @Test
+    void publierUnBrouillon_evenement_puisRepublication_aucunNouvelEvenement() {
+        annonceDeMarie(StatutAnnonce.BROUILLON);
+        DonneesAnnonce publier = new DonneesAnnonce(null, null, null, null, null, null, null, StatutAnnonce.PUBLIEE);
+        DonneesAnnonce reserver = new DonneesAnnonce(null, null, null, null, null, null, null, StatutAnnonce.RESERVEE);
+
+        service.modifierPartiellement(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, publier);
+        service.modifierPartiellement(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, reserver);
+        service.modifierPartiellement(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, publier);
+
+        verify(evenements, org.mockito.Mockito.times(1)).publishEvent(any(AnnoncePubliee.class));
     }
 }

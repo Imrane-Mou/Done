@@ -10,6 +10,8 @@ import fr.isima.web.dons.domaine.MotCle;
 import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.domaine.Utilisateur;
 import fr.isima.web.dons.domaine.Zone;
+import fr.isima.web.dons.service.evenement.AnnoncePubliee;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -45,13 +47,15 @@ public class ServiceAnnonce {
     private final DepotAnnonce depot;
     private final DepotMotCle depotMotCle;
     private final DepotUtilisateur depotUtilisateur;
+    private final ApplicationEventPublisher evenements;
     private final Clock horloge;
 
     public ServiceAnnonce(DepotAnnonce depot, DepotMotCle depotMotCle, DepotUtilisateur depotUtilisateur,
-                          Clock horloge) {
+                          ApplicationEventPublisher evenements, Clock horloge) {
         this.depot = depot;
         this.depotMotCle = depotMotCle;
         this.depotUtilisateur = depotUtilisateur;
+        this.evenements = evenements;
         this.horloge = horloge;
     }
 
@@ -103,8 +107,13 @@ public class ServiceAnnonce {
         Annonce annonce = new Annonce(donneur, donnees.titre(), donnees.description(), donnees.etat(),
                 new Zone(donnees.codePostal(), donnees.ville()), donnees.modeRemise());
         annonce.remplacerMotsCles(resoudreMotsCles(donnees.motsCles()));
-        changerStatut(annonce, donnees.statut() == null ? StatutAnnonce.BROUILLON : donnees.statut());
-        return depot.saveAndFlush(annonce);
+        boolean publiee = annonce.changerStatut(donnees.statut() == null ? StatutAnnonce.BROUILLON : donnees.statut(),
+                Instant.now(horloge));
+        Annonce enregistree = depot.saveAndFlush(annonce);
+        if (publiee) {
+            signalerPublication(enregistree);
+        }
+        return enregistree;
     }
 
     /** Remplacement complet ({@code PUT}) ; le statut n'est changé que s'il est fourni. */
@@ -192,12 +201,17 @@ public class ServiceAnnonce {
     }
 
     /**
-     * Applique une transition de statut.
-     *
-     * @return vrai à la première publication
+     * Applique une transition de statut ; la première publication est signalée
+     * (événement traité après validation de la transaction).
      */
-    private boolean changerStatut(Annonce annonce, StatutAnnonce cible) {
-        return annonce.changerStatut(cible, Instant.now(horloge));
+    private void changerStatut(Annonce annonce, StatutAnnonce cible) {
+        if (annonce.changerStatut(cible, Instant.now(horloge))) {
+            signalerPublication(annonce);
+        }
+    }
+
+    private void signalerPublication(Annonce annonce) {
+        evenements.publishEvent(new AnnoncePubliee(annonce.getId(), annonce.getDonneur().getId()));
     }
 
     /** Libellés normalisés ; les mots-clés inconnus sont créés. */
