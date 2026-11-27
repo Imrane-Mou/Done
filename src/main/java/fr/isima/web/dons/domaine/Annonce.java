@@ -1,0 +1,231 @@
+package fr.isima.web.dons.domaine;
+
+import jakarta.persistence.AttributeOverride;
+import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.JoinTable;
+import jakarta.persistence.ManyToMany;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import org.springframework.data.annotation.CreatedDate;
+import org.springframework.data.annotation.LastModifiedDate;
+import org.springframework.data.jpa.domain.support.AuditingEntityListener;
+
+import java.time.Instant;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
+
+/**
+ * Annonce de don d'un objet.
+ * <p>
+ * {@code version} (verrouillage optimiste) et {@code dateModification} sont les
+ * sources respectives de l'ETag et de l'en-tête {@code Last-Modified}.
+ */
+@Entity
+@Table(name = "annonce")
+@EntityListeners(AuditingEntityListener.class)
+public class Annonce extends EntiteBase {
+
+    public static final int MAX_MOTS_CLES = 10;
+
+    @NotBlank
+    @Size(min = 5, max = 120)
+    @Column(nullable = false, length = 120)
+    private String titre;
+
+    @NotBlank
+    @Size(min = 10, max = 5000)
+    @Column(nullable = false, length = 5000)
+    private String description;
+
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Etat etat;
+
+    /** Positionnée au premier passage à {@link StatutAnnonce#PUBLIEE}. */
+    @Column(name = "date_publication")
+    private Instant datePublication;
+
+    @CreatedDate
+    @Column(name = "date_creation", nullable = false, updatable = false)
+    private Instant dateCreation;
+
+    @LastModifiedDate
+    @Column(name = "date_modification", nullable = false)
+    private Instant dateModification;
+
+    @Valid
+    @NotNull
+    @Embedded
+    @AttributeOverride(name = "codePostal", column = @Column(name = "zone_code_postal", nullable = false))
+    @AttributeOverride(name = "ville", column = @Column(name = "zone_ville", nullable = false))
+    @AttributeOverride(name = "departement", column = @Column(name = "zone_departement", nullable = false))
+    private Zone zone;
+
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(name = "mode_remise", nullable = false, length = 30)
+    private ModeRemise modeRemise;
+
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private StatutAnnonce statut = StatutAnnonce.BROUILLON;
+
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
+    @JoinColumn(name = "donneur_id", nullable = false, updatable = false)
+    private Utilisateur donneur;
+
+    @Size(max = MAX_MOTS_CLES)
+    @ManyToMany
+    @JoinTable(name = "annonce_mot_cle",
+            joinColumns = @JoinColumn(name = "annonce_id"),
+            inverseJoinColumns = @JoinColumn(name = "mot_cle_id"))
+    private Set<MotCle> motsCles = new HashSet<>();
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lot_id")
+    private Lot lot;
+
+    /** Réservé à JPA. */
+    protected Annonce() {
+    }
+
+    public Annonce(Utilisateur donneur, String titre, String description,
+                   Etat etat, Zone zone, ModeRemise modeRemise) {
+        this.donneur = Objects.requireNonNull(donneur, "donneur");
+        modifier(titre, description, etat, zone, modeRemise);
+    }
+
+    /** Remplace le contenu descriptif de l'annonce (hors statut, mots-clés et lot). */
+    public void modifier(String titre, String description, Etat etat, Zone zone, ModeRemise modeRemise) {
+        this.titre = titre == null ? null : titre.strip();
+        this.description = description == null ? null : description.strip();
+        this.etat = etat;
+        this.zone = zone;
+        this.modeRemise = modeRemise;
+    }
+
+    /**
+     * Applique une transition de statut, refusée si le cycle de vie l'interdit.
+     * Demander le statut courant est sans effet (idempotence).
+     *
+     * @return vrai s'il s'agit de la <b>première</b> publication de l'annonce,
+     *         c'est-à-dire du moment où les recherches sauvegardées doivent être notifiées
+     */
+    public boolean changerStatut(StatutAnnonce cible, Instant maintenant) {
+        Objects.requireNonNull(cible, "statut");
+        if (cible == statut) {
+            return false;
+        }
+        if (!statut.peutPasserA(cible)) {
+            throw new TransitionInterditeException(statut, cible);
+        }
+        boolean premierePublication = cible == StatutAnnonce.PUBLIEE && datePublication == null;
+        if (premierePublication) {
+            datePublication = maintenant;
+        }
+        statut = cible;
+        return premierePublication;
+    }
+
+    public void remplacerMotsCles(Collection<MotCle> nouveaux) {
+        Set<MotCle> distincts = new HashSet<>(nouveaux);
+        verifierNombreMotsCles(distincts.size());
+        motsCles.retainAll(distincts);
+        motsCles.addAll(distincts);
+    }
+
+    /** Ajout idempotent d'un mot-clé. */
+    public void ajouterMotCle(MotCle motCle) {
+        if (motsCles.stream().anyMatch(m -> m.getLibelle().equals(motCle.getLibelle()))) {
+            return;
+        }
+        verifierNombreMotsCles(motsCles.size() + 1);
+        motsCles.add(motCle);
+    }
+
+    /** Retrait idempotent d'un mot-clé (libellé brut ou normalisé). */
+    public void retirerMotCle(String libelle) {
+        String normalise = MotCle.normaliser(libelle);
+        motsCles.removeIf(m -> m.getLibelle().equals(normalise));
+    }
+
+    private static void verifierNombreMotsCles(int nombre) {
+        if (nombre > MAX_MOTS_CLES) {
+            throw new RegleMetierException("Une annonce porte au plus " + MAX_MOTS_CLES + " mots-clés");
+        }
+    }
+
+    /** Vrai si l'utilisateur d'identifiant donné est le donneur (sans charger le proxy). */
+    public boolean estDonneePar(Long utilisateurId) {
+        return utilisateurId != null && utilisateurId.equals(donneur.getId());
+    }
+
+    /** Utilisé exclusivement par {@link Lot}, garant de l'invariant de donneur. */
+    void affecterLot(Lot nouveauLot) {
+        this.lot = nouveauLot;
+    }
+
+    public String getTitre() {
+        return titre;
+    }
+
+    public String getDescription() {
+        return description;
+    }
+
+    public Etat getEtat() {
+        return etat;
+    }
+
+    public Instant getDatePublication() {
+        return datePublication;
+    }
+
+    public Instant getDateCreation() {
+        return dateCreation;
+    }
+
+    public Instant getDateModification() {
+        return dateModification;
+    }
+
+    public Zone getZone() {
+        return zone;
+    }
+
+    public ModeRemise getModeRemise() {
+        return modeRemise;
+    }
+
+    public StatutAnnonce getStatut() {
+        return statut;
+    }
+
+    public Utilisateur getDonneur() {
+        return donneur;
+    }
+
+    public Set<MotCle> getMotsCles() {
+        return Collections.unmodifiableSet(motsCles);
+    }
+
+    public Lot getLot() {
+        return lot;
+    }
+}

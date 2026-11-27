@@ -6,7 +6,10 @@ spring:
     open-in-view: false
     # Le schéma provient exclusivement de Flyway, dans tous les profils.
     hibernate.ddl-auto: none
-    properties.hibernate.jdbc.time_zone: UTC
+    properties:
+      # Instant ⇄ TIMESTAMP(6) exprimé en UTC (identique en H2 et PostgreSQL).
+      hibernate.jdbc.time_zone: UTC
+      hibernate.type.preferred_instant_jdbc_type: TIMESTAMP
   mvc.hiddenmethod.filter.enabled: true
   data.web.pageable:
     default-page-size: 20
@@ -26,6 +29,10 @@ server:
 management:
   endpoints.web.exposure.include: health,info
   endpoint.health.probes.enabled: true
+
+# preferred_instant_jdbc_type est un réglage Hibernate stable mais étiqueté « incubating » :
+# on masque l'avertissement répété à chaque démarrage de contexte.
+logging.level.org.hibernate.orm.incubating: error
 
 app:
   securite:
