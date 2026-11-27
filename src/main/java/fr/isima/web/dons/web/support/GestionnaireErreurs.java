@@ -17,6 +17,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindingResult;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -109,7 +110,10 @@ public class GestionnaireErreurs extends ResponseEntityExceptionHandler {
         HttpServletRequest requete = ((ServletWebRequest) requeteWeb).getRequest();
         HttpServletResponse reponse = ((ServletWebRequest) requeteWeb).getResponse();
         HttpStatus statutHttp = HttpStatus.valueOf(statut.value());
-        ProblemDetail fourni = corps instanceof ProblemDetail p ? p : null;
+        // Pour une ErrorResponse, la classe parente transmet un corps nul et ne le
+        // complète que dans sa propre version de cette méthode : on le reprend ici.
+        ProblemDetail fourni = corps instanceof ProblemDetail p ? p
+                : e instanceof ErrorResponse reponseErreur ? reponseErreur.getBody() : null;
         String detail = fourni != null && fourni.getDetail() != null ? fourni.getDetail() : e.getMessage();
         String code = code(e, statutHttp);
         String titre = titre(e, statutHttp, fourni);

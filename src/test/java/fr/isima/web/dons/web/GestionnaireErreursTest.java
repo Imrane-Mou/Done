@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -114,8 +115,11 @@ class GestionnaireErreursTest extends TrancheWebBase {
 
     @Test
     void preconditionRequise_428() throws Exception {
-        probleme(mvc.perform(put("/annonces/42").with(user(principal(utilisateur(1, "marie"))))
-                .contentType(MediaType.APPLICATION_JSON).content(CORPS)), 428, "precondition-requise");
+        ResultActions resultat = mvc.perform(put("/annonces/42").with(user(principal(utilisateur(1, "marie"))))
+                .contentType(MediaType.APPLICATION_JSON).content(CORPS));
+        probleme(resultat, 428, "precondition-requise");
+        resultat.andExpect(jsonPath("$.title").value("Précondition requise"))
+                .andExpect(jsonPath("$.detail").value(startsWith("Cette modification doit être conditionnelle")));
     }
 
     @Test
