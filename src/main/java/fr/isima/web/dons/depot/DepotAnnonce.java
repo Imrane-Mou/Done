@@ -1,0 +1,30 @@
+package fr.isima.web.dons.depot;
+
+import fr.isima.web.dons.domaine.Annonce;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+
+import java.util.List;
+import java.util.Optional;
+
+public interface DepotAnnonce extends JpaRepository<Annonce, Long>, JpaSpecificationExecutor<Annonce> {
+
+    /** Détail d'une annonce : donneur, mots-clés et lot chargés en une requête. */
+    @EntityGraph(attributePaths = {"donneur", "motsCles", "lot"})
+    Optional<Annonce> findAvecDetailsById(Long id);
+
+    /**
+     * Recherche paginée : le donneur (ManyToOne) est joint ; les mots-clés sont
+     * chargés par lots ({@code default_batch_fetch_size}) pour ne pas paginer en mémoire.
+     */
+    @Override
+    @EntityGraph(attributePaths = "donneur")
+    Page<Annonce> findAll(Specification<Annonce> specification, Pageable pageable);
+
+    @EntityGraph(attributePaths = "donneur")
+    List<Annonce> findByLotIdOrderByIdAsc(Long lotId);
+}

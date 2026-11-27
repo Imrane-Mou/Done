@@ -10,6 +10,8 @@ spring:
       # Instant ⇄ TIMESTAMP(6) exprimé en UTC (identique en H2 et PostgreSQL).
       hibernate.jdbc.time_zone: UTC
       hibernate.type.preferred_instant_jdbc_type: TIMESTAMP
+      # Associations paresseuses chargées par lots (évite le N+1 sur les pages d'annonces).
+      hibernate.default_batch_fetch_size: 50
   mvc.hiddenmethod.filter.enabled: true
   data.web.pageable:
     default-page-size: 20
