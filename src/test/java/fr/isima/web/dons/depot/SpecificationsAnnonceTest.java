@@ -160,25 +160,25 @@ class SpecificationsAnnonceTest {
     @Test
     void motsCles_unSeul() {
         CritereRecherche c = critere();
-        c.setMotsCles(List.of("velo"));
+        c.setMotsCles(Set.of("velo"));
         assertThat(titres(correspondA(c))).containsExactlyInAnyOrder(VELO_VILLE, VELO_ENFANT);
     }
 
     @Test
     void motsCles_deux_conjonctionEtPasDisjonction() {
         CritereRecherche c = critere();
-        c.setMotsCles(List.of("velo", "sport"));
+        c.setMotsCles(Set.of("velo", "sport"));
         assertThat(titres(correspondA(c))).containsExactly(VELO_VILLE);
 
         CritereRecherche incompatibles = critere();
-        incompatibles.setMotsCles(List.of("velo", "meuble"));
+        incompatibles.setMotsCles(Set.of("velo", "meuble"));
         assertThat(titres(correspondA(incompatibles))).isEmpty();
     }
 
     @Test
     void motsCles_libellesBruts_normalisesAvantFiltrage() {
         CritereRecherche c = critere();
-        c.setMotsCles(List.of(" Vélo ", "SPORT"));
+        c.setMotsCles(Set.of(" Vélo ", "SPORT"));
         assertThat(titres(correspondA(c))).containsExactly(VELO_VILLE);
     }
 
@@ -198,7 +198,7 @@ class SpecificationsAnnonceTest {
         CritereRecherche c = critere();
         c.setDepartement("63");
         c.setEtats(Set.of(Etat.A_REPARER, Etat.USAGE));
-        c.setMotsCles(List.of("sport"));
+        c.setMotsCles(Set.of("sport"));
         assertThat(titres(correspondA(c))).containsExactlyInAnyOrder(VELO_VILLE, TENTE);
 
         c.setModeRemise(ModeRemise.MAIN_PROPRE);
@@ -209,7 +209,7 @@ class SpecificationsAnnonceTest {
     @Test
     void moteurDeNotification_memeSpecificationRestreinteAUneAnnonce() {
         CritereRecherche c = critere();
-        c.setMotsCles(List.of("velo"));
+        c.setMotsCles(Set.of("velo"));
 
         assertThat(depot.exists(correspondA(c).and(aPourId(veloVille.getId())))).isTrue();
         assertThat(depot.exists(correspondA(c).and(aPourId(brouillon.getId())))).isFalse();
@@ -218,7 +218,7 @@ class SpecificationsAnnonceTest {
     @Test
     void criteresSansVisibilite_mesAnnonces_incluentBrouillonsEtRetirees() {
         CritereRecherche c = critere();
-        c.setMotsCles(List.of("velo"));
+        c.setMotsCles(Set.of("velo"));
         assertThat(titres(criteres(c).and(aPourDonneur(marie.getId()))))
                 .containsExactlyInAnyOrder(VELO_VILLE, BROUILLON, RETIREE);
     }
@@ -232,7 +232,7 @@ class SpecificationsAnnonceTest {
     @Test
     void pagination_motsClesSansDoublonNiPaginationEnMemoire() {
         CritereRecherche c = critere();
-        c.setMotsCles(List.of("sport"));
+        c.setMotsCles(Set.of("sport"));
         Page<Annonce> page = depot.findAll(correspondA(c),
                 PageRequest.of(0, 1, Sort.by(Sort.Direction.DESC, "datePublication")));
 

@@ -171,6 +171,15 @@ public class Annonce extends EntiteBase {
         }
     }
 
+    /**
+     * Un brouillon ou une annonce retirée n'existe que pour son donneur : pour
+     * quiconque d'autre, elle est « introuvable » (pas de divulgation de son existence).
+     */
+    public boolean estConsultablePar(Long appelantId) {
+        return estDonneePar(appelantId)
+                || (statut != StatutAnnonce.BROUILLON && statut != StatutAnnonce.RETIREE);
+    }
+
     /** Vrai si l'utilisateur d'identifiant donné est le donneur (sans charger le proxy). */
     public boolean estDonneePar(Long utilisateurId) {
         return utilisateurId != null && utilisateurId.equals(donneur.getId());

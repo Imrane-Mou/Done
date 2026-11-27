@@ -1,0 +1,210 @@
+package fr.isima.web.dons.service;
+
+import fr.isima.web.dons.depot.DepotAnnonce;
+import fr.isima.web.dons.depot.DepotMotCle;
+import fr.isima.web.dons.depot.DepotUtilisateur;
+import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.CritereRecherche;
+import fr.isima.web.dons.domaine.MotCle;
+import fr.isima.web.dons.domaine.StatutAnnonce;
+import fr.isima.web.dons.domaine.Utilisateur;
+import fr.isima.web.dons.domaine.Zone;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static fr.isima.web.dons.depot.SpecificationsAnnonce.aPourDonneur;
+import static fr.isima.web.dons.depot.SpecificationsAnnonce.aPourDonneurPseudo;
+import static fr.isima.web.dons.depot.SpecificationsAnnonce.correspondA;
+import static fr.isima.web.dons.depot.SpecificationsAnnonce.criteres;
+
+/**
+ * Règles métier des annonces. Les vérifications d'autorisation sont faites
+ * <b>ici</b> (et pas seulement sur les URL) : propriétaire uniquement pour les
+ * écritures, {@code 404} pour un brouillon d'autrui.
+ * <p>
+ * Les entités renvoyées sont entièrement chargées (session fermée ensuite :
+ * {@code open-in-view: false}).
+ */
+@Service
+@Transactional(readOnly = true)
+public class ServiceAnnonce {
+
+    private final DepotAnnonce depot;
+    private final DepotMotCle depotMotCle;
+    private final DepotUtilisateur depotUtilisateur;
+    private final Clock horloge;
+
+    public ServiceAnnonce(DepotAnnonce depot, DepotMotCle depotMotCle, DepotUtilisateur depotUtilisateur,
+                          Clock horloge) {
+        this.depot = depot;
+        this.depotMotCle = depotMotCle;
+        this.depotUtilisateur = depotUtilisateur;
+        this.horloge = horloge;
+    }
+
+    // ------------------------------------------------------------------ lecture
+
+    /** Recherche publique : annonces publiées ou réservées correspondant aux critères. */
+    public Page<Annonce> rechercher(CritereRecherche criteresRecherche, Pageable pagination) {
+        return charger(depot.findAll(correspondA(criteresRecherche), pagination));
+    }
+
+    /** Annonces publiques d'un donneur donné. */
+    public Page<Annonce> rechercherDuDonneur(String pseudo, CritereRecherche criteresRecherche, Pageable pagination) {
+        return charger(depot.findAll(correspondA(criteresRecherche).and(aPourDonneurPseudo(pseudo)), pagination));
+    }
+
+    /** Toutes les annonces de l'appelant, brouillons et annonces retirées compris. */
+    public Page<Annonce> rechercherMesAnnonces(Long appelantId, CritereRecherche criteresRecherche, Pageable pagination) {
+        return charger(depot.findAll(criteres(criteresRecherche).and(aPourDonneur(appelantId)), pagination));
+    }
+
+    /** @throws RessourceIntrouvableException si l'annonce n'existe pas ou n'est pas consultable par l'appelant */
+    public Annonce consulter(Long id, Long appelantId) {
+        return depot.findAvecDetailsById(id)
+                .filter(annonce -> annonce.estConsultablePar(appelantId))
+                .orElseThrow(() -> RessourceIntrouvableException.de("Annonce", id));
+    }
+
+    // ---------------------------------------------------------------- écriture
+
+    @Transactional
+    public Annonce creer(Long donneurId, DonneesAnnonce donnees) {
+        Utilisateur donneur = depotUtilisateur.findById(donneurId)
+                .orElseThrow(() -> RessourceIntrouvableException.de("Utilisateur", donneurId));
+        Annonce annonce = new Annonce(donneur, donnees.titre(), donnees.description(), donnees.etat(),
+                new Zone(donnees.codePostal(), donnees.ville()), donnees.modeRemise());
+        annonce.remplacerMotsCles(resoudreMotsCles(donnees.motsCles()));
+        changerStatut(annonce, donnees.statut() == null ? StatutAnnonce.BROUILLON : donnees.statut());
+        return depot.saveAndFlush(annonce);
+    }
+
+    /** Remplacement complet ({@code PUT}) ; le statut n'est changé que s'il est fourni. */
+    @Transactional
+    public Annonce remplacer(Long id, Long appelantId, DonneesAnnonce donnees) {
+        Annonce annonce = modifiable(id, appelantId);
+        annonce.modifier(donnees.titre(), donnees.description(), donnees.etat(),
+                new Zone(donnees.codePostal(), donnees.ville()), donnees.modeRemise());
+        annonce.remplacerMotsCles(resoudreMotsCles(donnees.motsCles()));
+        if (donnees.statut() != null) {
+            changerStatut(annonce, donnees.statut());
+        }
+        return depot.saveAndFlush(annonce);
+    }
+
+    /** Modification partielle ({@code PATCH}, sémantique JSON Merge Patch : {@code null} = inchangé). */
+    @Transactional
+    public Annonce modifierPartiellement(Long id, Long appelantId, DonneesAnnonce modifications) {
+        Annonce annonce = modifiable(id, appelantId);
+        Zone zone = annonce.getZone();
+        if (modifications.codePostal() != null || modifications.ville() != null) {
+            zone = new Zone(valeurOu(modifications.codePostal(), zone.getCodePostal()),
+                    valeurOu(modifications.ville(), zone.getVille()));
+        }
+        annonce.modifier(valeurOu(modifications.titre(), annonce.getTitre()),
+                valeurOu(modifications.description(), annonce.getDescription()),
+                valeurOu(modifications.etat(), annonce.getEtat()),
+                zone,
+                valeurOu(modifications.modeRemise(), annonce.getModeRemise()));
+        if (modifications.motsCles() != null) {
+            annonce.remplacerMotsCles(resoudreMotsCles(modifications.motsCles()));
+        }
+        if (modifications.statut() != null) {
+            changerStatut(annonce, modifications.statut());
+        }
+        return depot.saveAndFlush(annonce);
+    }
+
+    /** {@code DELETE} : l'annonce est retirée (conservée pour les conversations et l'historique). */
+    @Transactional
+    public Annonce retirer(Long id, Long appelantId) {
+        Annonce annonce = modifiable(id, appelantId);
+        changerStatut(annonce, StatutAnnonce.RETIREE);
+        return depot.saveAndFlush(annonce);
+    }
+
+    @Transactional
+    public Annonce remplacerMotsCles(Long id, Long appelantId, Set<String> libelles) {
+        Annonce annonce = modifiable(id, appelantId);
+        annonce.remplacerMotsCles(resoudreMotsCles(libelles));
+        return depot.saveAndFlush(annonce);
+    }
+
+    /** Ajout idempotent d'un mot-clé (créé s'il n'existe pas encore). */
+    @Transactional
+    public Annonce ajouterMotCle(Long id, Long appelantId, String libelle) {
+        Annonce annonce = modifiable(id, appelantId);
+        resoudreMotsCles(Set.of(libelle)).forEach(annonce::ajouterMotCle);
+        return depot.saveAndFlush(annonce);
+    }
+
+    @Transactional
+    public Annonce retirerMotCle(Long id, Long appelantId, String libelle) {
+        Annonce annonce = modifiable(id, appelantId);
+        annonce.retirerMotCle(libelle);
+        return depot.saveAndFlush(annonce);
+    }
+
+    // ------------------------------------------------------------------ interne
+
+    /** Annonce visible de l'appelant ({@code 404} sinon) <b>et</b> dont il est le donneur ({@code 403} sinon). */
+    private Annonce modifiable(Long id, Long appelantId) {
+        Annonce annonce = consulter(id, appelantId);
+        if (!annonce.estDonneePar(appelantId)) {
+            throw new AccesRefuseException("Seul le donneur peut modifier cette annonce");
+        }
+        return annonce;
+    }
+
+    /**
+     * Applique une transition de statut.
+     *
+     * @return vrai à la première publication
+     */
+    private boolean changerStatut(Annonce annonce, StatutAnnonce cible) {
+        return annonce.changerStatut(cible, Instant.now(horloge));
+    }
+
+    /** Libellés normalisés ; les mots-clés inconnus sont créés. */
+    private Set<MotCle> resoudreMotsCles(Collection<String> libelles) {
+        if (libelles == null || libelles.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> normalises = libelles.stream().map(MotCle::normaliser)
+                .filter(l -> !l.isEmpty()).collect(Collectors.toSet());
+        Map<String, MotCle> existants = depotMotCle.findByLibelleIn(normalises).stream()
+                .collect(Collectors.toMap(MotCle::getLibelle, Function.identity()));
+        Set<MotCle> resultat = new HashSet<>(existants.values());
+        normalises.stream().filter(l -> !existants.containsKey(l))
+                .map(l -> depotMotCle.save(new MotCle(l)))
+                .forEach(resultat::add);
+        return resultat;
+    }
+
+    /**
+     * Initialise les mots-clés de la page avant fermeture de la session : le premier
+     * accès charge ceux de toute la page en une requête ({@code default_batch_fetch_size}).
+     * ({@code size()} et non {@code Hibernate.initialize} : le getter renvoie une vue non modifiable.)
+     */
+    private static Page<Annonce> charger(Page<Annonce> page) {
+        List<Annonce> contenu = page.getContent();
+        contenu.forEach(a -> a.getMotsCles().size());
+        return page;
+    }
+
+    private static <T> T valeurOu(T valeur, T parDefaut) {
+        return valeur != null ? valeur : parDefaut;
+    }
+}

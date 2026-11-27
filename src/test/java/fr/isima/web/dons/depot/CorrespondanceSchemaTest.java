@@ -79,7 +79,7 @@ class CorrespondanceSchemaTest {
         CritereRecherche criteres = new CritereRecherche();
         criteres.setDepartement("63");
         criteres.setEtats(Set.of(Etat.A_REPARER, Etat.USAGE));
-        criteres.setMotsCles(List.of("Vélo"));
+        criteres.setMotsCles(Set.of("Vélo"));
         RechercheSauvegardee recherche = em.persist(
                 new RechercheSauvegardee(lucie, "Vélos 63", criteres, Instant.now()));
 

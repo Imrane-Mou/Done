@@ -11,7 +11,6 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import org.hibernate.annotations.BatchSize;
 
-import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.HashSet;
@@ -136,7 +135,7 @@ public class CritereRecherche {
                 : Collections.unmodifiableSet(EnumSet.copyOf(etats));
     }
 
-    public void setEtats(Collection<Etat> etats) {
+    public void setEtats(Set<Etat> etats) {
         this.etats.clear();
         if (etats != null) {
             etats.stream().filter(Objects::nonNull).forEach(this.etats::add);
@@ -156,8 +155,12 @@ public class CritereRecherche {
         return Collections.unmodifiableSet(new TreeSet<>(motsCles));
     }
 
-    /** Chaque libellé est normalisé par {@link MotCle#normaliser(String)}. */
-    public void setMotsCles(Collection<String> motsCles) {
+    /**
+     * Chaque libellé est normalisé par {@link MotCle#normaliser(String)}.
+     * (Paramètre de type {@code Set}, comme le getter : sinon la propriété ne serait
+     * pas inscriptible pour la liaison des paramètres de requête.)
+     */
+    public void setMotsCles(Set<String> motsCles) {
         this.motsCles.clear();
         if (motsCles != null) {
             motsCles.stream().map(MotCle::normaliser).filter(m -> !m.isEmpty()).forEach(this.motsCles::add);
