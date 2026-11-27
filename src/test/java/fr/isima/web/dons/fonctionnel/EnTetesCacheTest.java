@@ -45,12 +45,30 @@ class EnTetesCacheTest extends TestFonctionnelBase {
 
     @Test
     void espacePersonnel_jamaisEnCachePartage() throws Exception {
-        for (String url : new String[]{"/moi", "/moi/favoris"}) {
+        for (String url : new String[]{"/moi", "/moi/favoris", "/moi/recherches", "/moi/notifications", "/conversations"}) {
             mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
                     .andExpect(status().isOk())
                     .andExpect(header().string(HttpHeaders.CACHE_CONTROL,
                             allOf(containsString("private"), containsString("no-cache"), not(containsString("public")))));
         }
+    }
+
+    @Test
+    void referentiels_publicLong_documentation_tresLong() throws Exception {
+        for (String url : new String[]{"/mots-cles", "/zones"}) {
+            mvc.perform(get(url).accept(HAL))
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL, allOf(containsString("public"), containsString("max-age=3600"))));
+        }
+        mvc.perform(get("/documentation/annonces").accept(MediaType.TEXT_HTML))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, allOf(containsString("max-age=86400"), containsString("immutable"))));
+        mvc.perform(get("/lots").accept(HAL))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, allOf(containsString("public"), containsString("max-age=30"))));
+    }
+
+    @Test
+    void varyEgalementSurLesPagesHtml() throws Exception {
+        mvc.perform(get("/annonces").accept(MediaType.TEXT_HTML)).andExpect(header().stringValues(HttpHeaders.VARY,
+                org.hamcrest.Matchers.hasItem("Accept, Authorization, Cookie")));
     }
 
     @Test
