@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+<html lang="fr" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
       th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
 <head>
     <title th:text="${mesAnnonces} ? 'Mes annonces — Plateforme de dons' : 'Annonces — Plateforme de dons'">Annonces</title>
@@ -12,6 +12,9 @@
         <section aria-label="Résultats de la recherche">
             <p class="compte" th:if="${page != null}"
                th:text="${page.totalElements == 1} ? '1 annonce' : |${page.totalElements} annonces|">12 annonces</p>
+            <p sec:authorize="isAuthenticated()" th:if="${urlSauvegarde != null and !mesAnnonces}">
+                <a class="bouton secondaire" th:href="${urlSauvegarde}">🔔 Sauvegarder cette recherche</a>
+            </p>
             <p class="vide" th:if="${annonces == null or annonces.isEmpty()}">Aucune annonce ne correspond à ces critères.</p>
             <div class="grille">
                 <th:block th:each="annonce : ${annonces}">

@@ -153,3 +153,6 @@ input[type="text"], input[type="search"], input[type="email"], input[type="passw
 .pastille-favori { background: #fbefc5; }
 .raccourcis { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: var(--espace) calc(var(--espace) * 2); }
 form.favori { margin-block: var(--espace); }
+
+.liste-recherches { list-style: none; padding: 0; display: grid; gap: var(--espace); }
+.liste-recherches h2 { margin: 0; }

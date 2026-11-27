@@ -10,6 +10,7 @@ import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.domaine.Zone;
 import fr.isima.web.dons.service.ServiceFavori;
 import fr.isima.web.dons.service.ServiceUtilisateur;
+import fr.isima.web.dons.web.support.LiensRecherche;
 import fr.isima.web.dons.web.support.PageDto;
 import fr.isima.web.dons.web.support.Redirections;
 import org.springframework.http.HttpHeaders;
@@ -19,6 +20,7 @@ import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import java.util.Arrays;
 import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
@@ -264,7 +266,9 @@ public class ControleurAnnonce {
         }
         Conditionnel.cache(requete, cache);
         modele.addAttribute("annonces", page.map(a -> AnnonceDto.de(a, enFavori(favoris, a, appelant))).getContent())
-                .addAttribute("page", PageDto.de(page));
+                .addAttribute("page", PageDto.de(page))
+                .addAttribute("urlSauvegarde", LiensRecherche.avecCriteres(
+                        ServletUriComponentsBuilder.fromCurrentContextPath().path("/moi/recherches/nouvelle"), criteres));
         return "annonce/liste";
     }
 

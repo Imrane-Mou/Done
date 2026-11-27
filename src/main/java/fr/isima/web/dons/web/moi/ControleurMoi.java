@@ -138,6 +138,7 @@ public class ControleurMoi {
                         .build().toUriString(), "mes-annonces"),
                 Link.of(linkTo(ControleurLot.class).toUriComponentsBuilder().queryParam("donneur", "moi")
                         .build().toUriString(), "mes-lots"),
-                linkTo(ControleurFavori.class).withRel("mes-favoris"));
+                linkTo(ControleurFavori.class).withRel("mes-favoris"),
+                linkTo(ControleurRechercheSauvegardee.class).withRel("mes-recherches"));
     }
 }
