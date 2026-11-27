@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="${entree != null} ? |${entree.titre} — Documentation| : 'Documentation de l\'API — Plateforme de dons'">Documentation</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <th:block th:if="${entree != null}">
+        <p class="fil"><a th:href="@{/documentation}">← Documentation de l'API</a></p>
+        <p class="carte-meta" th:text="${genre == 'relation'} ? |Relation « dons:${entree.nom} »| : |Erreur « ${entree.nom} »|">Relation</p>
+        <h1 th:text="${entree.titre}">Titre</h1>
+        <p th:text="${entree.description}">Description</p>
+        <dl class="caracteristiques">
+            <dt th:text="${genre == 'relation'} ? 'Méthodes' : 'Statut HTTP'">Méthodes</dt>
+            <dd th:text="${entree.methodes}">GET</dd>
+        </dl>
+    </th:block>
+
+    <th:block th:if="${entree == null}">
+        <h1>Documentation de l'API</h1>
+        <p>Point d'entrée unique : <code>GET /</code> avec <code>Accept: application/hal+json</code>
+            (ou <code>application/prs.hal-forms+json</code> pour découvrir les écritures possibles).
+            Les relations ci-dessous sont celles des <code>_links</code> ; le CURIE <code>dons</code> renvoie ici.</p>
+        <h2>Relations</h2>
+        <ul>
+            <li th:each="r : ${relations}">
+                <a th:href="@{/documentation/{rel}(rel=${r.nom})}" th:text="${r.nom}">annonces</a> —
+                <span th:text="${r.titre}">Annonces</span> (<span th:text="${r.methodes}">GET</span>)
+            </li>
+        </ul>
+        <h2>Erreurs (RFC 9457)</h2>
+        <ul>
+            <li th:each="e : ${erreurs}">
+                <a th:href="@{/documentation/erreurs/{code}(code=${e.nom})}" th:text="${e.nom}">introuvable</a> —
+                <span th:text="|${e.methodes} ${e.titre}|">404 Ressource introuvable</span>
+            </li>
+        </ul>
+    </th:block>
+</div>
+</body>
+</html>

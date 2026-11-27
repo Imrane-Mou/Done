@@ -17,6 +17,7 @@ import fr.isima.web.dons.service.RessourceIntrouvableException;
 import fr.isima.web.dons.service.ServiceAnnonce;
 import fr.isima.web.dons.service.VersionAttendue;
 import fr.isima.web.dons.service.VersionPerimeeException;
+import fr.isima.web.dons.service.evenement.AnnoncePubliee;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,7 +25,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
-import fr.isima.web.dons.service.evenement.AnnoncePubliee;
 
 import java.time.Clock;
 import java.time.Instant;

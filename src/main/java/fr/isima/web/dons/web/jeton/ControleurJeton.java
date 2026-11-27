@@ -22,9 +22,9 @@ import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -137,7 +137,7 @@ public class ControleurJeton {
     private Optional<UtilisateurAuthentifie> authentifier(DemandeJeton demande) {
         try {
             var authentification = gestionnaireAuthentification.authenticate(
-                    UsernamePasswordAuthenticationToken.unauthenticated(demande.pseudoNormalise(), demande.motDePasse()));
+                    UsernamePasswordAuthenticationToken.unauthenticated(demande.pseudoNormalise(), demande.getMotDePasse()));
             return Optional.of((UtilisateurAuthentifie) authentification.getPrincipal());
         } catch (AuthenticationException e) {
             return Optional.empty();

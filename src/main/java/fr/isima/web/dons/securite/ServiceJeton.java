@@ -2,10 +2,10 @@ package fr.isima.web.dons.securite;
 
 import fr.isima.web.dons.config.ProprietesApplication;
 import fr.isima.web.dons.domaine.Utilisateur;
-import org.springframework.stereotype.Service;
-
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.springframework.stereotype.Service;
+
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;

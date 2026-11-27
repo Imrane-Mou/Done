@@ -2,9 +2,9 @@ package fr.isima.web.dons.service;
 
 import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.depot.DepotConversation;
-import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.depot.DepotNotification;
 import fr.isima.web.dons.depot.DepotRechercheSauvegardee;
+import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.Conversation;
 import fr.isima.web.dons.domaine.Notification;

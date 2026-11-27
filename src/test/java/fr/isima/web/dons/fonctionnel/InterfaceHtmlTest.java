@@ -1,10 +1,10 @@
 package fr.isima.web.dons.fonctionnel;
 
 import fr.isima.web.dons.Csrf;
+import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.domaine.Utilisateur;
-import fr.isima.web.dons.depot.DepotAnnonce;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

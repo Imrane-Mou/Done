@@ -39,6 +39,17 @@ public interface DepotAnnonce extends JpaRepository<Annonce, Long>, JpaSpecifica
     @EntityGraph(attributePaths = "donneur")
     List<Annonce> findByLotIdOrderByIdAsc(Long lotId);
 
+    /** Zones distinctes des annonces visibles, avec leur nombre d'annonces. */
+    @Query("""
+            select new fr.isima.web.dons.depot.ZoneUtilisee(a.zone.departement, a.zone.codePostal, a.zone.ville, count(a))
+            from Annonce a
+            where a.statut in (fr.isima.web.dons.domaine.StatutAnnonce.PUBLIEE, fr.isima.web.dons.domaine.StatutAnnonce.RESERVEE)
+              and (:departement is null or a.zone.departement = :departement)
+            group by a.zone.departement, a.zone.codePostal, a.zone.ville
+            order by a.zone.departement, a.zone.codePostal, a.zone.ville
+            """)
+    List<ZoneUtilisee> findZonesUtilisees(@Param("departement") String departement);
+
     /** Annonces du donneur pouvant rejoindre un lot : hors lot, ni données ni retirées. */
     List<Annonce> findByDonneurIdAndLotIsNullAndStatutInOrderByTitreAsc(Long donneurId,
                                                                         Collection<StatutAnnonce> statuts);

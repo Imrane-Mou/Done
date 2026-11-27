@@ -9,10 +9,12 @@ import fr.isima.web.dons.web.support.TypesMedias;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.hateoas.LinkRelation;
+import org.springframework.hateoas.config.EnableHypermediaSupport.HypermediaType;
+import org.springframework.hateoas.config.EnableHypermediaSupport;
+import org.springframework.hateoas.mediatype.hal.HalConfiguration;
 import org.springframework.hateoas.mediatype.hal.forms.HalFormsConfiguration;
 import org.springframework.hateoas.mediatype.hal.forms.HalFormsOptions;
-import org.springframework.hateoas.config.EnableHypermediaSupport;
-import org.springframework.hateoas.config.EnableHypermediaSupport.HypermediaType;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.web.servlet.config.annotation.ContentNegotiationConfigurer;
@@ -37,9 +39,20 @@ public class ConfigurationWeb implements WebMvcConfigurer {
      * ({@code "options": {"inline": [...]}}) : un client peut construire ses
      * listes de choix sans connaître les énumérations du serveur.
      */
+    /**
+     * HAL : {@code application/json} reste un alias de HAL (un client naïf reçoit du HAL
+     * valide), et {@code curies} est toujours rendu sous forme de tableau.
+     */
     @Bean
-    HalFormsConfiguration configurationHalForms() {
-        HalFormsConfiguration configuration = new HalFormsConfiguration();
+    HalConfiguration configurationHal() {
+        return new HalConfiguration()
+                .withMediaType(MediaType.APPLICATION_JSON)
+                .withRenderSingleLinksFor(LinkRelation.of("curies"), HalConfiguration.RenderSingleLinks.AS_ARRAY);
+    }
+
+    @Bean
+    HalFormsConfiguration configurationHalForms(HalConfiguration configurationHal) {
+        HalFormsConfiguration configuration = new HalFormsConfiguration(configurationHal);
         for (Class<?> type : List.of(FormulaireAnnonce.class, ModificationAnnonce.class)) {
             configuration = configuration
                     .withOptions(type, "etat", m -> HalFormsOptions.inline((Object[]) Etat.values()))
