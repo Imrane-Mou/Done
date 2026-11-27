@@ -100,7 +100,8 @@ public class ConfigurationSecurite {
                 .requestCache(c -> c.requestCache(new NullRequestCache()))
                 .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
-                        .ignoringRequestMatchers(ControleurJeton.MATCHER_BEARER, ControleurJeton.MATCHER_JSON))
+                        .ignoringRequestMatchers(ControleurJeton.MATCHER_BEARER, ControleurJeton.MATCHER_JSON,
+                                ControleurJeton.MATCHER_SANS_JETON))
                 .cors(Customizer.withDefaults())
                 // Confort pour curl / CLI ; le point d'entrée négocié remplace le défi Basic.
                 .httpBasic(b -> b.authenticationEntryPoint(pointEntreeNegocie))

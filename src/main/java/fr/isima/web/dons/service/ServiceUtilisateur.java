@@ -2,6 +2,7 @@ package fr.isima.web.dons.service;
 
 import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.domaine.Utilisateur;
+import fr.isima.web.dons.domaine.Zone;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -33,6 +34,27 @@ public class ServiceUtilisateur {
             throw new DoublonException("email", "Cette adresse électronique est déjà associée à un compte");
         }
         return depot.save(new Utilisateur(pseudo, emailNormalise, encodeur.encode(motDePasse), nomAffichage));
+    }
+
+    /**
+     * {@code PATCH /moi} : {@code null} = inchangé. Zone par défaut : code postal et
+     * ville fournis ensemble, ou tous deux vides pour l'effacer.
+     */
+    @Transactional
+    public Utilisateur modifierProfil(Long id, VersionAttendue attendue, String nomAffichage,
+                                      Boolean notificationsActivees, String codePostal, String ville) {
+        Utilisateur utilisateur = parId(id);
+        attendue.verifier(utilisateur.getVersion());
+        Zone zone = utilisateur.getZoneDefaut();
+        if (codePostal != null || ville != null) {
+            boolean effacer = (codePostal == null || codePostal.isBlank()) && (ville == null || ville.isBlank());
+            zone = effacer ? null : new Zone(codePostal, ville);
+        }
+        utilisateur.modifierProfil(nomAffichage, zone);
+        if (notificationsActivees != null) {
+            utilisateur.activerNotifications(notificationsActivees);
+        }
+        return depot.saveAndFlush(utilisateur);
     }
 
     public Utilisateur parPseudo(String pseudo) {

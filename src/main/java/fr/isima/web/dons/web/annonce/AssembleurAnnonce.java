@@ -3,6 +3,7 @@ package fr.isima.web.dons.web.annonce;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.web.lot.ControleurLot;
+import fr.isima.web.dons.web.moi.ControleurFavori;
 import fr.isima.web.dons.web.utilisateur.ControleurUtilisateur;
 import org.springframework.hateoas.EntityModel;
 import org.springframework.hateoas.IanaLinkRelations;
@@ -48,6 +49,13 @@ public class AssembleurAnnonce implements RepresentationModelAssembler<Annonce, 
                 .detailHal(annonce.getDonneur().getPseudo(), null)).withRel("donneur"));
         modele.add(linkTo(methodOn(ControleurAnnonce.class).motsClesHal(id, null, null)).withRel("mots-cles"));
         modele.add(linkTo(ControleurAnnonce.class).withRel(IanaLinkRelations.COLLECTION));
+        if (appelantId != null) {
+            // Affordance selon l'état : ajouter (PUT) ou retirer (DELETE) le favori.
+            Link favori = linkTo(methodOn(ControleurFavori.class).detailHal(id, null, null)).withRel("favori");
+            modele.add(Boolean.TRUE.equals(enFavori)
+                    ? favori.andAffordance(afford(methodOn(ControleurFavori.class).retirer(id, null, null)))
+                    : favori.andAffordance(afford(methodOn(ControleurFavori.class).ajouter(id, null, null))));
+        }
         if (annonce.getLot() != null) {
             modele.add(linkTo(methodOn(ControleurLot.class).detailHal(annonce.getLot().getId(), null, null)).withRel("lot"));
         }

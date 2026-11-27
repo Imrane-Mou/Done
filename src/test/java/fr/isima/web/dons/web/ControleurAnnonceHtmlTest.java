@@ -55,6 +55,9 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
     private ServiceAnnonce service;
 
     @MockitoBean
+    private fr.isima.web.dons.service.ServiceFavori serviceFavori;
+
+    @MockitoBean
     private ServiceUtilisateur serviceUtilisateur;
 
     private Utilisateur marie;
@@ -174,8 +177,10 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
     }
 
     @Test
-    void creer_sansJetonCsrf_403() throws Exception {
-        mvc.perform(post("/annonces").with(user(principal(marie))).accept(MediaType.TEXT_HTML)
+    void creer_navigateurAvecCookieMaisSansJetonCsrf_403() throws Exception {
+        // Un navigateur connecté porte toujours le cookie de jeton : c'est lui que la CSRF détournerait.
+        mvc.perform(post("/annonces").with(user(principal(marie))).cookie(new jakarta.servlet.http.Cookie("jeton", "x"))
+                        .accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED).content(formulaireValide()))
                 .andExpect(status().isForbidden());
     }

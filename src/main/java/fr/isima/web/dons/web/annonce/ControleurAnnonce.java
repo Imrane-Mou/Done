@@ -8,6 +8,7 @@ import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.domaine.Zone;
+import fr.isima.web.dons.service.ServiceFavori;
 import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.web.support.PageDto;
 import fr.isima.web.dons.web.support.Redirections;
@@ -53,6 +54,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.context.request.ServletWebRequest;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.afford;
 import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.linkTo;
@@ -82,12 +85,14 @@ public class ControleurAnnonce {
 
     private final ServiceAnnonce service;
     private final ServiceUtilisateur serviceUtilisateur;
+    private final ServiceFavori serviceFavori;
     private final AssembleurAnnonce assembleur;
 
     public ControleurAnnonce(ServiceAnnonce service, ServiceUtilisateur serviceUtilisateur,
-                             AssembleurAnnonce assembleur) {
+                             ServiceFavori serviceFavori, AssembleurAnnonce assembleur) {
         this.service = service;
         this.serviceUtilisateur = serviceUtilisateur;
+        this.serviceFavori = serviceFavori;
         this.assembleur = assembleur;
     }
 
@@ -102,15 +107,16 @@ public class ControleurAnnonce {
             @AuthenticationPrincipal UtilisateurAuthentifie moi,
             ServletWebRequest requete) {
         Page<Annonce> page = rechercher(criteres, donneur, tri, pagination, moi);
+        Long appelant = Appelant.id(moi);
+        Set<Long> favoris = favoris(page, appelant);
         MediaType media = TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL);
         CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
-        if (Conditionnel.nonModifie(requete, etagCollection(page, media, moi, requete.getRequest()),
+        if (Conditionnel.nonModifie(requete, etagCollection(page, media, moi, favoris, requete.getRequest()),
                 Conditionnel.derniereModification(page, Annonce::getDateModification), cache)) {
             return null;
         }
-        Long appelant = Appelant.id(moi);
         List<EntityModel<AnnonceDto>> contenu = page.getContent().stream()
-                .map(annonce -> assembleur.toModel(annonce, appelant, null)).toList();
+                .map(annonce -> assembleur.toModel(annonce, appelant, enFavori(favoris, annonce, appelant))).toList();
         PagedModel<?> modele = Pagination.modele(page, contenu, AnnonceDto.class);
         if (moi != null) {
             modele.mapLink(IanaLinkRelations.SELF,
@@ -125,9 +131,9 @@ public class ControleurAnnonce {
     public ResponseEntity<EntityModel<AnnonceDto>> creer(@Valid @RequestBody FormulaireAnnonce formulaire,
                                                          @AuthenticationPrincipal UtilisateurAuthentifie moi) {
         Annonce annonce = service.creer(moi.getId(), formulaire.versDonnees());
-        EntityModel<AnnonceDto> modele = assembleur.toModel(annonce, moi.getId(), null);
+        EntityModel<AnnonceDto> modele = assembleur.toModel(annonce, moi.getId(), false);
         return Conditionnel.validateurs(ResponseEntity.created(modele.getRequiredLink(IanaLinkRelations.SELF).toUri()),
-                        etag(annonce, PRODUITS_HAL[0], moi.getId()), annonce.getDateModification())
+                        etag(annonce, PRODUITS_HAL[0], moi.getId(), false), annonce.getDateModification())
                 .body(modele);
     }
 
@@ -142,13 +148,15 @@ public class ControleurAnnonce {
         CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
         // 1. Validateurs seuls (projection par clé primaire) : 304 sans charger ni sérialiser l'annonce.
         VersionAnnonce version = service.versionConsultable(id, appelant);
-        if (Conditionnel.nonModifie(requete, etag(version, media, appelant), version.dateModification(), cache)) {
+        boolean enFavori = serviceFavori.estEnFavori(appelant, id);
+        if (Conditionnel.nonModifie(requete, etag(version, media, appelant, enFavori), version.dateModification(), cache)) {
             return null;
         }
         // 2. Représentation complète.
         Annonce annonce = service.consulter(id, appelant);
-        Conditionnel.actualiser(requete, etag(annonce, media, appelant), annonce.getDateModification());
-        return ResponseEntity.ok().cacheControl(cache).body(assembleur.toModel(annonce, appelant, null));
+        Conditionnel.actualiser(requete, etag(annonce, media, appelant, enFavori), annonce.getDateModification());
+        return ResponseEntity.ok().cacheControl(cache)
+                .body(assembleur.toModel(annonce, appelant, appelant == null ? null : enFavori));
     }
 
     /** Remplacement complet. */
@@ -247,13 +255,15 @@ public class ControleurAnnonce {
             return "annonce/liste";
         }
         Page<Annonce> page = rechercher(criteres, donneur, tri, pagination, moi);
+        Long appelant = Appelant.id(moi);
+        Set<Long> favoris = favoris(page, appelant);
         CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
-        if (Conditionnel.nonModifie(requete, etagCollection(page, MediaType.TEXT_HTML, moi, requete.getRequest()),
+        if (Conditionnel.nonModifie(requete, etagCollection(page, MediaType.TEXT_HTML, moi, favoris, requete.getRequest()),
                 Conditionnel.derniereModification(page, Annonce::getDateModification), cache)) {
             return null;
         }
         Conditionnel.cache(requete, cache);
-        modele.addAttribute("annonces", page.map(a -> AnnonceDto.de(a, null)).getContent())
+        modele.addAttribute("annonces", page.map(a -> AnnonceDto.de(a, enFavori(favoris, a, appelant))).getContent())
                 .addAttribute("page", PageDto.de(page));
         return "annonce/liste";
     }
@@ -264,16 +274,17 @@ public class ControleurAnnonce {
         Long appelant = Appelant.id(moi);
         CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
         VersionAnnonce version = service.versionConsultable(id, appelant);
-        if (Conditionnel.nonModifie(requete, etag(version, MediaType.TEXT_HTML, appelant),
+        boolean enFavori = serviceFavori.estEnFavori(appelant, id);
+        if (Conditionnel.nonModifie(requete, etag(version, MediaType.TEXT_HTML, appelant, enFavori),
                 version.dateModification(), cache)) {
             return null;
         }
         Annonce annonce = service.consulter(id, appelant);
-        String etag = etag(annonce, MediaType.TEXT_HTML, appelant);
+        String etag = etag(annonce, MediaType.TEXT_HTML, appelant, enFavori);
         Conditionnel.actualiser(requete, etag, annonce.getDateModification());
         Conditionnel.cache(requete, cache);
         boolean estDonneur = annonce.estDonneePar(appelant);
-        modele.addAttribute("annonce", AnnonceDto.de(annonce, null))
+        modele.addAttribute("annonce", AnnonceDto.de(annonce, appelant == null ? null : enFavori))
                 .addAttribute("estDonneur", estDonneur)
                 // ETag de la version affichée : renvoyé par les formulaires (_etag → If-Match)
                 .addAttribute("etag", etag)
@@ -303,7 +314,7 @@ public class ControleurAnnonce {
         Annonce annonce = service.consulterModifiable(id, moi.getId());
         Conditionnel.cache(requete, ConfigurationCache.PRIVE);
         modele.addAttribute("formulaire", FormulaireAnnonce.depuis(annonce));
-        return vueFormulaire(modele, id, etag(annonce, MediaType.TEXT_HTML, moi.getId()));
+        return vueFormulaire(modele, id, etag(annonce, MediaType.TEXT_HTML, moi.getId(), false));
     }
 
     @PostMapping(consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
@@ -392,23 +403,36 @@ public class ControleurAnnonce {
      * de la page HTML…), son ETag l'est donc aussi — y compris d'un utilisateur à
      * l'autre sur un même navigateur.
      */
-    static String etag(Long id, long version, Long donneurId, MediaType media, Long appelantId) {
-        String perspective = appelantId == null ? "" : appelantId.equals(donneurId) ? "-p" : "-u" + appelantId;
+    static String etag(Long id, long version, Long donneurId, MediaType media, Long appelantId, boolean enFavori) {
+        String perspective = appelantId == null ? ""
+                : (appelantId.equals(donneurId) ? "-p" : "-u" + appelantId) + (enFavori ? "f" : "");
         return Conditionnel.etagRessource(TYPE, id, version, Conditionnel.variante(media) + perspective);
     }
 
-    static String etag(VersionAnnonce version, MediaType media, Long appelantId) {
-        return etag(version.id(), version.version(), version.donneurId(), media, appelantId);
+    static String etag(VersionAnnonce version, MediaType media, Long appelantId, boolean enFavori) {
+        return etag(version.id(), version.version(), version.donneurId(), media, appelantId, enFavori);
     }
 
-    static String etag(Annonce annonce, MediaType media, Long appelantId) {
-        return etag(annonce.getId(), annonce.getVersion(), annonce.getDonneur().getId(), media, appelantId);
+    static String etag(Annonce annonce, MediaType media, Long appelantId, boolean enFavori) {
+        return etag(annonce.getId(), annonce.getVersion(), annonce.getDonneur().getId(), media, appelantId, enFavori);
     }
 
-    static String etagCollection(Page<Annonce> page, MediaType media, UtilisateurAuthentifie moi,
+    /** L'empreinte couvre aussi les favoris de l'appelant parmi la page (ils changent la représentation). */
+    static String etagCollection(Page<Annonce> page, MediaType media, UtilisateurAuthentifie moi, Set<Long> favoris,
                                  HttpServletRequest requete) {
-        String perspective = moi == null ? "anonyme" : "u" + moi.getId();
+        String perspective = moi == null ? "anonyme"
+                : "u" + moi.getId() + "|favoris=" + favoris.stream().sorted().map(String::valueOf)
+                        .collect(Collectors.joining(","));
         return Conditionnel.etagCollection(page, media, Conditionnel.requeteNormalisee(requete) + "|" + perspective);
+    }
+
+    private Set<Long> favoris(Page<Annonce> page, Long appelantId) {
+        return serviceFavori.favorisParmi(appelantId, page.map(Annonce::getId).getContent());
+    }
+
+    /** {@code null} pour un anonyme (le champ est alors absent de la représentation). */
+    private static Boolean enFavori(Set<Long> favoris, Annonce annonce, Long appelantId) {
+        return appelantId == null ? null : favoris.contains(annonce.getId());
     }
 
     // ---------------------------------------------------------------- interne
@@ -416,9 +440,11 @@ public class ControleurAnnonce {
     /** Réponse à une écriture : la nouvelle représentation et ses nouveaux validateurs. */
     private ResponseEntity<EntityModel<AnnonceDto>> representationEcrite(Annonce annonce, UtilisateurAuthentifie moi,
                                                                          HttpServletRequest requete) {
+        boolean enFavori = serviceFavori.estEnFavori(moi.getId(), annonce.getId());
         return Conditionnel.validateurs(ResponseEntity.ok(),
-                        etag(annonce, TypesMedias.choisir(requete, PRODUITS_HAL), moi.getId()), annonce.getDateModification())
-                .body(assembleur.toModel(annonce, moi.getId(), null));
+                        etag(annonce, TypesMedias.choisir(requete, PRODUITS_HAL), moi.getId(), enFavori),
+                        annonce.getDateModification())
+                .body(assembleur.toModel(annonce, moi.getId(), enFavori));
     }
 
     /** Même logique de recherche pour toutes les représentations. */

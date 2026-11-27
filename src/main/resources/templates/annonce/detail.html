@@ -42,6 +42,14 @@
         </ul>
     </article>
 
+    <!-- Favori : PUT / DELETE /moi/favoris/{id}, idempotents. -->
+    <form th:if="${annonce.enFavori != null and !estDonneur}" th:action="@{/moi/favoris/{id}(id=${annonce.id})}"
+          method="post" class="favori">
+        <input type="hidden" name="_method" th:value="${annonce.enFavori} ? 'DELETE' : 'PUT'">
+        <button type="submit" class="bouton secondaire"
+                th:text="${annonce.enFavori} ? '★ Retirer des favoris' : '☆ Ajouter aux favoris'">☆ Ajouter aux favoris</button>
+    </form>
+
     <!-- Actions du donneur : mêmes URL et méthodes HTTP que l'API (_method), même contrôle de version (_etag). -->
     <section class="actions" th:if="${estDonneur}" aria-label="Gérer l'annonce">
         <h2>Gérer l'annonce</h2>

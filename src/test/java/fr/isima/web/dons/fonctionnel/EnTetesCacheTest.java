@@ -44,6 +44,16 @@ class EnTetesCacheTest extends TestFonctionnelBase {
     }
 
     @Test
+    void espacePersonnel_jamaisEnCachePartage() throws Exception {
+        for (String url : new String[]{"/moi", "/moi/favoris"}) {
+            mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                    .andExpect(status().isOk())
+                    .andExpect(header().string(HttpHeaders.CACHE_CONTROL,
+                            allOf(containsString("private"), containsString("no-cache"), not(containsString("public")))));
+        }
+    }
+
+    @Test
     void jetons_noStore() throws Exception {
         mvc.perform(post("/jetons").contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pseudo\":\"marie\",\"motDePasse\":\"motdepasse\"}"))

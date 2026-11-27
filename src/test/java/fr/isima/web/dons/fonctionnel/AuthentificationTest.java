@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** Authentification sans état : POST/DELETE /jetons, Bearer, cookie, Basic, révocation. */
 class AuthentificationTest extends TestFonctionnelBase {
 
-    /** Ressource protégée : sans gestionnaire à ce stade, 404 prouve que la sécurité a laissé passer. */
+    /** Ressource protégée (espace personnel). */
     private static final String PROTEGEE = "/moi";
 
     @Autowired
@@ -149,7 +149,7 @@ class AuthentificationTest extends TestFonctionnelBase {
     void bearer_valide_accesAutorise() throws Exception {
         mvc.perform(get(PROTEGEE).accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, bearer("marie")))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -181,7 +181,7 @@ class AuthentificationTest extends TestFonctionnelBase {
     @Test
     void cookie_valide_accesAutorise() throws Exception {
         mvc.perform(get(PROTEGEE).accept(MediaType.APPLICATION_JSON).cookie(new Cookie("jeton", jetonPour("marie"))))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -202,13 +202,13 @@ class AuthentificationTest extends TestFonctionnelBase {
         mvc.perform(get(PROTEGEE).accept(MediaType.APPLICATION_JSON).header(HttpHeaders.AUTHORIZATION, "Bearer " + ancien))
                 .andExpect(status().isUnauthorized());
         mvc.perform(get(PROTEGEE).accept(MediaType.APPLICATION_JSON).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk());
     }
 
     @Test
     void basic_identifiantsValides_accesAutorise() throws Exception {
         mvc.perform(get(PROTEGEE).accept(MediaType.APPLICATION_JSON).with(httpBasic("marie", FabriqueDonnees.MOT_DE_PASSE)))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isOk());
     }
 
     @Test

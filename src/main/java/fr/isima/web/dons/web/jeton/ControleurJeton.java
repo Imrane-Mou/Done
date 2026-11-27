@@ -58,6 +58,17 @@ public class ControleurJeton {
     public static final RequestMatcher MATCHER_JSON = requete ->
             requete.getContentType() != null && TypesMedias.estJson(requete.getContentType());
 
+    /**
+     * Requêtes sans cookie de jeton : aucun crédit implicite qu'un site tiers pourrait
+     * détourner, donc rien à protéger — sauf la connexion elle-même ({@code POST /jetons},
+     * protégée contre la « CSRF de connexion »). Un client d'API anonyme reçoit ainsi
+     * un {@code 401} explicite plutôt qu'un {@code 403} CSRF.
+     */
+    public static final RequestMatcher MATCHER_SANS_JETON = requete ->
+            CookieJeton.lire(requete).isEmpty()
+                    && !("POST".equals(requete.getMethod())
+                         && "/jetons".equals(requete.getRequestURI().substring(requete.getContextPath().length())));
+
     private final AuthenticationManager gestionnaireAuthentification;
     private final ServiceJeton serviceJeton;
     private final CookieJeton cookieJeton;

@@ -12,6 +12,7 @@
     </p>
     <p th:if="${annonce.statut.name() != 'PUBLIEE'}" class="pastille" th:text="${annonce.statut.libelle}">Réservée</p>
     <p th:if="${annonce.lotId != null}" class="pastille pastille-lot">Fait partie d'un lot</p>
+    <p th:if="${annonce.enFavori == true}" class="pastille pastille-favori">★ En favori</p>
     <ul class="mots-cles" th:unless="${annonce.motsCles.isEmpty()}" aria-label="Mots-clés">
         <li th:each="motCle : ${annonce.motsCles}" th:text="${motCle}">mot-cle</li>
     </ul>

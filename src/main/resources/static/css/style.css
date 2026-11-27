@@ -149,3 +149,7 @@ input[type="text"], input[type="search"], input[type="email"], input[type="passw
 
 .liste-simple { list-style: none; padding: 0; display: grid; gap: .5rem; }
 .liste-simple form { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+
+.pastille-favori { background: #fbefc5; }
+.raccourcis { display: flex; flex-wrap: wrap; gap: .6rem; margin-block: var(--espace) calc(var(--espace) * 2); }
+form.favori { margin-block: var(--espace); }

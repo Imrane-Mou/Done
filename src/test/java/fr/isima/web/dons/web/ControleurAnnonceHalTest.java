@@ -52,6 +52,9 @@ class ControleurAnnonceHalTest extends TrancheWebBase {
     private ServiceAnnonce service;
 
     @MockitoBean
+    private fr.isima.web.dons.service.ServiceFavori serviceFavori;
+
+    @MockitoBean
     private fr.isima.web.dons.service.ServiceUtilisateur serviceUtilisateur;
 
     private Utilisateur marie;
@@ -110,11 +113,15 @@ class ControleurAnnonceHalTest extends TrancheWebBase {
     }
 
     @Test
-    void detail_tiersAuthentifieEnHalForms_aucuneAffordance() throws Exception {
+    void detail_tiersAuthentifieEnHalForms_aucuneAffordanceDuDonneur() throws Exception {
         mvc.perform(get("/annonces/42").accept(HAL_FORMS).with(user(principal(paul))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$._links.self.href").value("http://localhost/annonces/42"))
-                .andExpect(jsonPath("$._templates").doesNotExist());
+                // Seule écriture offerte à un tiers : la mise en favori (autre ressource).
+                .andExpect(jsonPath("$._templates.default.target").value("http://localhost/moi/favoris/42"))
+                .andExpect(jsonPath("$._templates.modifierPartiellement").doesNotExist())
+                .andExpect(jsonPath("$._templates.supprimer").doesNotExist())
+                .andExpect(jsonPath("$._templates.*.method", not(hasItems("PATCH"))));
     }
 
     @Test
