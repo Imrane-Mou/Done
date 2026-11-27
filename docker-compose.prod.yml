@@ -1,0 +1,73 @@
+# =============================================================================
+# Démonstration d'un déploiement « production » : PostgreSQL + 2 instances + nginx.
+#
+#   ./scripts/build.sh                                   # produit target/plateforme-dons.jar
+#   export CLE_SECRETE="$(openssl rand -base64 48)"      # partagée par TOUTES les instances
+#   docker compose -f docker-compose.prod.yml up
+#   → http://localhost:8080/dons/
+#
+# Les deux instances partagent la base et la clé de signature des jetons, et rien
+# d'autre : un jeton émis par l'une est accepté par l'autre, sans session répliquée.
+# Flyway applique les migrations une seule fois (verrou PostgreSQL).
+# =============================================================================
+name: plateforme-dons
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: dons
+      POSTGRES_USER: dons
+      POSTGRES_PASSWORD: ${BDD_MOTDEPASSE:-dons}
+    volumes:
+      - donnees:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dons -d dons"]
+      interval: 5s
+      retries: 10
+
+  instance-1: &instance
+    image: eclipse-temurin:21-jre
+    command: ["java", "-jar", "/app/plateforme-dons.jar"]
+    volumes:
+      - ./target/plateforme-dons.jar:/app/plateforme-dons.jar:ro
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      BDD_URL: jdbc:postgresql://postgres:5432/dons
+      BDD_UTILISATEUR: dons
+      BDD_MOTDEPASSE: ${BDD_MOTDEPASSE:-dons}
+      BDD_POOL: "10"
+      CLE_SECRETE: ${CLE_SECRETE:?Définissez CLE_SECRETE (au moins 32 octets, identique pour toutes les instances)}
+      # Démonstration en HTTP : le cookie Secure exige HTTPS, désactivé ici seulement.
+      APP_SECURITE_COOKIE_SECURISE: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    # Arrêt propre (server.shutdown: graceful) : les requêtes en cours se terminent.
+    stop_grace_period: 30s
+
+  instance-2:
+    <<: *instance
+    # Seule cette instance rejoue les notifications manquées (une seule instance, cf. README).
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      BDD_URL: jdbc:postgresql://postgres:5432/dons
+      BDD_UTILISATEUR: dons
+      BDD_MOTDEPASSE: ${BDD_MOTDEPASSE:-dons}
+      BDD_POOL: "10"
+      CLE_SECRETE: ${CLE_SECRETE:?Définissez CLE_SECRETE (au moins 32 octets, identique pour toutes les instances)}
+      APP_SECURITE_COOKIE_SECURISE: "false"
+      APP_NOTIFICATIONS_RATTRAPAGE_ACTIF: "true"
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploiement/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - instance-1
+      - instance-2
+
+volumes:
+  donnees: {}

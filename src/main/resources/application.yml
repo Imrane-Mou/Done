@@ -43,7 +43,14 @@ server:
 
 management:
   endpoints.web.exposure.include: health,info
+  # /actuator/health/liveness et /actuator/health/readiness : sondes du répartiteur de charge.
   endpoint.health.probes.enabled: true
+  info.env.enabled: true
+
+info:
+  application:
+    nom: plateforme-dons
+    version: '@project.version@'
 
 # preferred_instant_jdbc_type est un réglage Hibernate stable mais étiqueté « incubating » :
 # on masque l'avertissement répété à chaque démarrage de contexte.
