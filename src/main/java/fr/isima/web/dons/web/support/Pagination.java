@@ -1,6 +1,7 @@
 package fr.isima.web.dons.web.support;
 
 import org.springframework.data.domain.Page;
+import org.springframework.hateoas.CollectionModel;
 import org.springframework.hateoas.EntityModel;
 import org.springframework.hateoas.IanaLinkRelations;
 import org.springframework.hateoas.Link;
@@ -36,6 +37,14 @@ public final class Pagination {
             return PagedModel.of(List.of(vide), metadonnees, liens(page));
         }
         return PagedModel.of(contenu, metadonnees, liens(page));
+    }
+
+    /** Collection non paginée (sous-collection de taille bornée), {@code _embedded} vide rendu explicitement. */
+    public static <T> CollectionModel<?> collection(List<EntityModel<T>> contenu, Class<T> type, List<Link> liens) {
+        if (contenu.isEmpty()) {
+            return CollectionModel.of(List.of(new EmbeddedWrappers(false).emptyCollectionOf(type)), liens);
+        }
+        return CollectionModel.of(contenu, liens);
     }
 
     /** Liens de navigation de la page (aussi utilisés par la variante HTML). */

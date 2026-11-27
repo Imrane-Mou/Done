@@ -1,5 +1,6 @@
 package fr.isima.web.dons.fonctionnel;
 
+import fr.isima.web.dons.Csrf;
 import com.jayway.jsonpath.JsonPath;
 import fr.isima.web.dons.FabriqueDonnees;
 import fr.isima.web.dons.domaine.Utilisateur;
@@ -17,7 +18,6 @@ import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -97,7 +97,7 @@ class AuthentificationTest extends TestFonctionnelBase {
 
     @Test
     void postJetons_formulaireNavigateur_303VersMoiAvecCookie() throws Exception {
-        mvc.perform(post("/jetons").with(csrf()).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/jetons").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("pseudo", "marie").param("motDePasse", FabriqueDonnees.MOT_DE_PASSE))
                 .andExpect(status().isSeeOther())
@@ -107,7 +107,7 @@ class AuthentificationTest extends TestFonctionnelBase {
 
     @Test
     void postJetons_formulaireAvecRetourLocal_redirigeVersRetour() throws Exception {
-        mvc.perform(post("/jetons").with(csrf()).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/jetons").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("pseudo", "marie").param("motDePasse", FabriqueDonnees.MOT_DE_PASSE)
                         .param("retour", "/annonces?texte=v%C3%A9lo&page=2"))
@@ -117,7 +117,7 @@ class AuthentificationTest extends TestFonctionnelBase {
 
     @Test
     void postJetons_formulaireRetourExterne_ignore() throws Exception {
-        mvc.perform(post("/jetons").with(csrf()).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/jetons").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("pseudo", "marie").param("motDePasse", FabriqueDonnees.MOT_DE_PASSE)
                         .param("retour", "//site-malveillant.example/piege"))
@@ -127,7 +127,7 @@ class AuthentificationTest extends TestFonctionnelBase {
 
     @Test
     void postJetons_formulaireIdentifiantsFaux_303VersConnexionSansCookie() throws Exception {
-        mvc.perform(post("/jetons").with(csrf()).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/jetons").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("pseudo", "marie").param("motDePasse", "mauvais")
                         .param("retour", "/annonces?a=1&b=2"))
@@ -227,7 +227,7 @@ class AuthentificationTest extends TestFonctionnelBase {
 
     @Test
     void deleteJetons_formulaireAvecMethodeDissimulee_303VersAccueil() throws Exception {
-        mvc.perform(post("/jetons").with(csrf()).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/jetons").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("_method", "DELETE")
                         .cookie(new Cookie("jeton", jetonPour("marie"))))
                 .andExpect(status().isSeeOther())

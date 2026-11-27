@@ -1,5 +1,6 @@
 package fr.isima.web.dons.fonctionnel;
 
+import fr.isima.web.dons.Csrf;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.domaine.Utilisateur;
@@ -17,7 +18,6 @@ import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -92,7 +92,7 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
     @Test
     void creationEditionStatutRetrait_parFormulaires() throws Exception {
         // Création (publication immédiate)
-        String location = mvc.perform(post("/annonces").with(csrf()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
+        String location = mvc.perform(post("/annonces").with(Csrf.jeton()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("titre", "Table basse en chêne").param("description", "Plateau massif, quelques rayures")
                         .param("etat", "BON_ETAT").param("codePostal", "63000").param("ville", "Clermont-Ferrand")
@@ -111,7 +111,7 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
         assertThat(etag).endsWith("-html-p\"");
 
         // Édition avec _method=PUT et _etag
-        mvc.perform(post(url).with(csrf()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
+        mvc.perform(post(url).with(Csrf.jeton()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("_method", "PUT").param("_etag", etag)
                         .param("titre", "Table basse en chêne massif").param("description", "Plateau massif, quelques rayures")
@@ -121,7 +121,7 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
                 .andExpect(header().string(HttpHeaders.LOCATION, url + "?message=annonce-modifiee"));
 
         // Le même formulaire renvoyé avec l'ancien ETag est refusé : la modification aurait été perdue
-        mvc.perform(post(url).with(csrf()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
+        mvc.perform(post(url).with(Csrf.jeton()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("_method", "PATCH").param("_etag", etag).param("statut", "RESERVEE"))
                 .andExpect(status().isPreconditionFailed());
@@ -136,7 +136,7 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
         Annonce annonce = depotAnnonce.findAll().getFirst();
         String url = "/annonces/" + annonce.getId();
 
-        mvc.perform(post(url).with(csrf()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
+        mvc.perform(post(url).with(Csrf.jeton()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("_method", "DELETE").param("_etag", "\"annonce-" + annonce.getId() + "-0-html-p\""))
                 .andExpect(status().isSeeOther())
@@ -162,7 +162,7 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("Créer un compte")));
 
-        mvc.perform(post("/utilisateurs").with(csrf()).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/utilisateurs").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("pseudo", "Lucie").param("email", "lucie@exemple.fr")
                         .param("motDePasse", "un-mot-de-passe").param("nomAffichage", "Lucie B."))
@@ -177,7 +177,7 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
 
     @Test
     void inscription_pseudoPris_409ReaffichageAvecMessage() throws Exception {
-        mvc.perform(post("/utilisateurs").with(csrf()).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/utilisateurs").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("pseudo", "marie").param("email", "autre@exemple.fr")
                         .param("motDePasse", "un-mot-de-passe").param("nomAffichage", "Autre Marie"))
@@ -227,7 +227,7 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
 
     @Test
     void formulaireConnexion_reussi_cookiePuisPageMoi() throws Exception {
-        mvc.perform(post("/jetons").with(csrf()).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/jetons").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("pseudo", "marie").param("motDePasse", "motdepasse").param("retour", "/annonces"))
                 .andExpect(status().isSeeOther())

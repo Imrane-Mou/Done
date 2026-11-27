@@ -91,6 +91,12 @@ public class Lot extends EntiteBase {
         if (annonce.getLot() != null && !annonce.getLot().equals(this)) {
             throw new RegleMetierException("L'annonce fait déjà partie d'un autre lot");
         }
+        if (statut == StatutLot.DONNE || statut == StatutLot.RETIRE) {
+            throw new RegleMetierException("Ce lot est clos : on ne peut plus y ajouter d'annonce");
+        }
+        if (annonce.getStatut() == StatutAnnonce.DONNEE || annonce.getStatut() == StatutAnnonce.RETIREE) {
+            throw new RegleMetierException("Une annonce donnée ou retirée ne peut pas rejoindre un lot");
+        }
         annonce.affecterLot(this);
         annonces.add(annonce);
     }
@@ -109,7 +115,12 @@ public class Lot extends EntiteBase {
         annonces.clear();
     }
 
-    public void changerStatut(StatutLot cible) {
+    /**
+     * Transaction groupée : le statut du lot se propage à ses annonces
+     * (réserver le lot réserve ses annonces publiées, le donner donne les annonces
+     * réservées, le rouvrir les remet en ligne) ; retirer le lot libère ses annonces.
+     */
+    public void changerStatut(StatutLot cible, Instant maintenant) {
         Objects.requireNonNull(cible, "statut");
         if (cible == statut) {
             return;
@@ -118,6 +129,21 @@ public class Lot extends EntiteBase {
             throw new TransitionInterditeException(statut, cible);
         }
         statut = cible;
+        switch (cible) {
+            case RESERVE -> propager(StatutAnnonce.PUBLIEE, StatutAnnonce.RESERVEE, maintenant);
+            case DONNE -> propager(StatutAnnonce.RESERVEE, StatutAnnonce.DONNEE, maintenant);
+            case OUVERT -> propager(StatutAnnonce.RESERVEE, StatutAnnonce.PUBLIEE, maintenant);
+            case RETIRE -> detacherTout();
+        }
+    }
+
+    private void propager(StatutAnnonce depuis, StatutAnnonce vers, Instant maintenant) {
+        annonces.stream().filter(a -> a.getStatut() == depuis).forEach(a -> a.changerStatut(vers, maintenant));
+    }
+
+    /** Un lot retiré n'existe plus que pour son donneur. */
+    public boolean estConsultablePar(Long appelantId) {
+        return estConstituePar(appelantId) || statut != StatutLot.RETIRE;
     }
 
     public boolean estConstituePar(Long utilisateurId) {

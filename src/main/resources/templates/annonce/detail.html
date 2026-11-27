@@ -19,6 +19,10 @@
             <dd th:text="|${annonce.zone.codePostal} ${annonce.zone.ville}|">63000 Clermont-Ferrand</dd>
             <dt>Remise</dt>
             <dd th:text="${annonce.modeRemiseLibelle}">En main propre</dd>
+            <th:block th:if="${annonce.lotId != null}">
+                <dt>Lot</dt>
+                <dd><a th:href="@{/lots/{id}(id=${annonce.lotId})}">Cet objet est donné avec d'autres : voir le lot</a></dd>
+            </th:block>
             <dt>Donneur</dt>
             <dd><a th:href="@{/utilisateurs/{pseudo}(pseudo=${annonce.donneurPseudo})}"
                    th:text="${annonce.donneurNomAffichage}">Marie</a></dd>

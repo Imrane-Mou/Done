@@ -146,3 +146,6 @@ input[type="text"], input[type="search"], input[type="email"], input[type="passw
     .ligne { grid-template-columns: 1fr; }
     h1 { font-size: 1.55rem; }
 }
+
+.liste-simple { list-style: none; padding: 0; display: grid; gap: .5rem; }
+.liste-simple form { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }

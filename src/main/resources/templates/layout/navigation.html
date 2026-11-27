@@ -6,8 +6,10 @@
         <a class="marque" th:href="@{/}">Plateforme de dons</a>
         <ul class="menu">
             <li><a th:href="@{/annonces}">Annonces</a></li>
+            <li><a th:href="@{/lots}">Lots</a></li>
             <th:block sec:authorize="isAuthenticated()">
                 <li><a th:href="@{/annonces(donneur='moi')}">Mes annonces</a></li>
+                <li><a th:href="@{/lots(donneur='moi')}">Mes lots</a></li>
                 <li><a class="bouton" th:href="@{/annonces/nouvelle}">Donner un objet</a></li>
                 <li>
                     <form th:action="@{/jetons}" method="post" class="en-ligne">

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="|${lot.titre} — Plateforme de dons|">Lot</title>
+</head>
+<body>
+<div id="contenu-page" class="detail">
+    <p class="fil"><a th:href="@{/lots}">← Tous les lots</a></p>
+    <h1 th:text="${lot.titre}">Lot</h1>
+    <p class="pastille" th:if="${lot.statut.name() != 'OUVERT'}" th:text="${lot.statut.libelle}">Réservé</p>
+    <dl class="caracteristiques">
+        <dt>Donneur</dt>
+        <dd><a th:href="@{/utilisateurs/{pseudo}(pseudo=${lot.donneurPseudo})}" th:text="${lot.donneurNomAffichage}">Marie</a></dd>
+        <dt>Objets</dt>
+        <dd th:text="${lot.nombreAnnonces}">3</dd>
+    </dl>
+    <div class="description" th:if="${lot.description != null}" th:text="${lot.description}">Description</div>
+
+    <section aria-labelledby="titre-objets">
+        <h2 id="titre-objets">Objets du lot</h2>
+        <p class="vide" th:if="${annonces.isEmpty()}">Ce lot ne contient encore aucun objet.</p>
+        <div class="grille">
+            <div th:each="annonce : ${annonces}">
+                <article th:replace="~{fragments/carte-annonce :: carte(${annonce})}"></article>
+                <form th:if="${estDonneur}" th:action="@{/lots/{id}/annonces/{annonce}(id=${lot.id},annonce=${annonce.id})}"
+                      method="post">
+                    <input type="hidden" name="_method" value="DELETE">
+                    <button type="submit" class="lien">Retirer du lot</button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+    <section class="actions" th:if="${estDonneur}" aria-label="Gérer le lot">
+        <h2>Gérer le lot</h2>
+        <a class="bouton" th:href="@{/lots/{id}/editer(id=${lot.id})}">Modifier</a>
+        <form th:each="statut : ${transitions}" th:action="@{/lots/{id}(id=${lot.id})}" method="post" class="en-ligne">
+            <input type="hidden" name="_method" value="PATCH">
+            <input type="hidden" name="_etag" th:value="${etag}">
+            <input type="hidden" name="statut" th:value="${statut}">
+            <button type="submit" class="bouton secondaire" th:text="#{'action.statutLot.' + ${statut}}">Réserver</button>
+        </form>
+        <form th:action="@{/lots/{id}(id=${lot.id})}" method="post" class="en-ligne">
+            <input type="hidden" name="_method" value="DELETE">
+            <input type="hidden" name="_etag" th:value="${etag}">
+            <button type="submit" class="bouton danger">Supprimer le lot</button>
+        </form>
+    </section>
+
+    <section th:if="${estDonneur and !rattachables.isEmpty()}" aria-labelledby="titre-ajout">
+        <h2 id="titre-ajout">Ajouter un de mes objets</h2>
+        <ul class="liste-simple">
+            <li th:each="annonce : ${rattachables}">
+                <form th:action="@{/lots/{id}/annonces/{annonce}(id=${lot.id},annonce=${annonce.id})}" method="post"
+                      class="en-ligne">
+                    <input type="hidden" name="_method" value="PUT">
+                    <span th:text="${annonce.titre}">Objet</span>
+                    <button type="submit" class="bouton secondaire">Ajouter au lot</button>
+                </form>
+            </li>
+        </ul>
+    </section>
+</div>
+</body>
+</html>

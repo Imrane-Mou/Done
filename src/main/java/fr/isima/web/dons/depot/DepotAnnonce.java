@@ -1,6 +1,7 @@
 package fr.isima.web.dons.depot;
 
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.StatutAnnonce;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -10,6 +11,7 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -36,4 +38,8 @@ public interface DepotAnnonce extends JpaRepository<Annonce, Long>, JpaSpecifica
 
     @EntityGraph(attributePaths = "donneur")
     List<Annonce> findByLotIdOrderByIdAsc(Long lotId);
+
+    /** Annonces du donneur pouvant rejoindre un lot : hors lot, ni données ni retirées. */
+    List<Annonce> findByDonneurIdAndLotIsNullAndStatutInOrderByTitreAsc(Long donneurId,
+                                                                        Collection<StatutAnnonce> statuts);
 }

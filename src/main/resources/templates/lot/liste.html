@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="${mesLots} ? 'Mes lots — Plateforme de dons' : 'Lots — Plateforme de dons'">Lots</title>
+</head>
+<body>
+<div id="contenu-page">
+    <h1 th:text="${mesLots} ? 'Mes lots' : 'Lots d\'objets'">Lots d'objets</h1>
+    <p>Un lot regroupe plusieurs objets d'un même donneur, à récupérer ensemble.</p>
+    <p sec:authorize="isAuthenticated()"><a class="bouton" th:href="@{/lots/nouveau}">Constituer un lot</a></p>
+
+    <p class="compte" th:text="${page.totalElements == 1} ? '1 lot' : |${page.totalElements} lots|">3 lots</p>
+    <p class="vide" th:if="${lots.isEmpty()}">Aucun lot pour le moment.</p>
+    <div class="grille">
+        <article class="carte" th:each="lot : ${lots}">
+            <h3 class="carte-titre"><a th:href="@{/lots/{id}(id=${lot.id})}" th:text="${lot.titre}">Lot</a></h3>
+            <p class="carte-meta">
+                <span th:text="${lot.nombreAnnonces == 1} ? '1 objet' : |${lot.nombreAnnonces} objets|">3 objets</span> ·
+                <span th:text="${lot.donneurNomAffichage}">Marie</span>
+            </p>
+            <p th:if="${lot.statut.name() != 'OUVERT'}" class="pastille" th:text="${lot.statut.libelle}">Réservé</p>
+            <p class="carte-date">Créé le <time th:datetime="${lot.dateCreation}" th:text="${@dates.jour(lot.dateCreation)}">1 janvier</time></p>
+        </article>
+    </div>
+    <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
+</div>
+</body>
+</html>

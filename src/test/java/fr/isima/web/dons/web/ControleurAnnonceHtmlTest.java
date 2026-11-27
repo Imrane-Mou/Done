@@ -1,5 +1,6 @@
 package fr.isima.web.dons.web;
 
+import fr.isima.web.dons.Csrf;
 import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.Etat;
@@ -36,7 +37,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -149,7 +149,7 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
 
     @Test
     void creer_formulaireInvalide_400ReaffichageSansPerteDeSaisie() throws Exception {
-        mvc.perform(post("/annonces").with(csrf()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/annonces").with(Csrf.jeton()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .param("titre", "abc").param("description", "Une description conservée")
                         .param("codePostal", "63000"))
@@ -164,7 +164,7 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
     void creer_formulaireValide_303VersLAnnonce() throws Exception {
         when(service.creer(eq(1L), any())).thenReturn(annonce);
 
-        mvc.perform(post("/annonces").with(csrf()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/annonces").with(Csrf.jeton()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .content(formulaireValide() + "&statut=PUBLIEE"))
                 .andExpect(status().isSeeOther())
@@ -184,7 +184,7 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
     void modifier_methodeDissimuleeEtChampEtag_versionTransmiseAuService() throws Exception {
         when(service.remplacer(eq(42L), eq(1L), any(), any())).thenReturn(annonce);
 
-        mvc.perform(post("/annonces/42").with(csrf()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/annonces/42").with(Csrf.jeton()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .content(formulaireValide() + "&_method=PUT&_etag=%22annonce-42-3-html-p%22"))
                 .andExpect(status().isSeeOther())
@@ -194,7 +194,7 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
 
     @Test
     void modifier_formulaireSansEtag_428() throws Exception {
-        mvc.perform(post("/annonces/42").with(csrf()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/annonces/42").with(Csrf.jeton()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .content(formulaireValide() + "&_method=PUT"))
                 .andExpect(status().isPreconditionRequired());
@@ -204,7 +204,7 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
     void changerStatut_formulairePatch_303() throws Exception {
         when(service.modifierPartiellement(eq(42L), eq(1L), any(), any())).thenReturn(annonce);
 
-        mvc.perform(post("/annonces/42").with(csrf()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/annonces/42").with(Csrf.jeton()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .content("_method=PATCH&_etag=%22annonce-42-3-html-p%22&statut=RESERVEE"))
                 .andExpect(status().isSeeOther())
@@ -214,7 +214,7 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
 
     @Test
     void retirer_formulaireDelete_303VersMesAnnonces() throws Exception {
-        mvc.perform(post("/annonces/42").with(csrf()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
+        mvc.perform(post("/annonces/42").with(Csrf.jeton()).with(user(principal(marie))).accept(MediaType.TEXT_HTML)
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                         .content("_method=DELETE&_etag=%22annonce-42-3-html-p%22"))
                 .andExpect(status().isSeeOther())

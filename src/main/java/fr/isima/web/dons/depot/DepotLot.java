@@ -20,4 +20,7 @@ public interface DepotLot extends JpaRepository<Lot, Long> {
 
     @EntityGraph(attributePaths = "donneur")
     Page<Lot> findByDonneurPseudoAndStatutIn(String pseudo, Collection<StatutLot> statuts, Pageable pageable);
+
+    @EntityGraph(attributePaths = "donneur")
+    Page<Lot> findByDonneurId(Long donneurId, Pageable pageable);
 }
