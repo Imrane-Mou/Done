@@ -203,4 +203,92 @@ class RechercheSauvegardeeTest extends TestFonctionnelBase {
                 .andExpect(header().string(HttpHeaders.LOCATION,
                         "/moi/recherches?message=notifications-recherche-desactivees"));
     }
+
+    @Test
+    void patch_tousLesCriteres_fusionnesEtNormalises() throws Exception {
+        String url = creer(VELOS_63);
+        mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("lucie")).header(HttpHeaders.IF_MATCH, "*")
+                        .contentType(MediaType.APPLICATION_JSON).accept(HAL).content("""
+                                {"nom":"Corse","texte":" vélo ","codePostal":"20000","departement":"2a",
+                                 "modeRemise":"ENVOI","motsCles":["Vélo","Sport"],"uniquementEnLot":true}
+                                """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.nom").value("Corse"))
+                .andExpect(jsonPath("$.texte").value("vélo"))
+                .andExpect(jsonPath("$.departement").value("2A"))
+                .andExpect(jsonPath("$.codePostal").value("20000"))
+                .andExpect(jsonPath("$.modeRemise").value("ENVOI"))
+                .andExpect(jsonPath("$.uniquementEnLot").value(true))
+                .andExpect(jsonPath("$.motsCles", containsInAnyOrder("velo", "sport")))
+                .andExpect(jsonPath("$.etats", containsInAnyOrder("A_REPARER", "BON_ETAT")));
+        mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("lucie")).header(HttpHeaders.IF_MATCH, "*")
+                        .contentType(MediaType.APPLICATION_JSON).accept(HAL).content("{\"departement\":\"\",\"motsCles\":[]}"))
+                .andExpect(jsonPath("$.departement").doesNotExist())
+                .andExpect(jsonPath("$.motsCles").isEmpty());
+    }
+
+    @Test
+    void html_detailEditionDoublonEtSuppression() throws Exception {
+        String url = creer(VELOS_63);
+        creer("{\"nom\":\"Meubles\",\"motsCles\":[\"meuble\"]}");
+        Cookie cookie = new Cookie("jeton", jetonPour("lucie"));
+
+        String page = mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(cookie))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("Modifier la recherche"), containsString("los 63\""))))
+                .andReturn().getResponse().getContentAsString();
+        String etag = page.replaceAll("(?s).*name=\"_etag\" value=\"([^\"]+)\".*", "$1").replace("&quot;", "\"");
+
+        // Renommer avec un nom déjà pris : 409, formulaire réaffiché
+        mvc.perform(post(url).with(Csrf.jeton()).cookie(cookie).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("_method", "PUT").param("_etag", etag).param("nom", "Meubles"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(containsString("déjà une recherche nommée")));
+
+        // Formulaire invalide : 400
+        mvc.perform(post(url).with(Csrf.jeton()).cookie(cookie).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("_method", "PUT").param("_etag", etag).param("nom", "").param("codePostal", "123"))
+                .andExpect(status().isBadRequest());
+
+        // Remplacement complet par formulaire
+        mvc.perform(post(url).with(Csrf.jeton()).cookie(cookie).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("_method", "PUT").param("_etag", etag).param("nom", "Vélos en lot")
+                        .param("texte", "vélo").param("etats", "NEUF").param("modeRemise", "ENVOI")
+                        .param("uniquementEnLot", "true").param("notificationsActivees", "true"))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, "/moi/recherches?message=recherche-modifiee"));
+        mvc.perform(get("/moi/recherches").accept(MediaType.TEXT_HTML).cookie(cookie))
+                .andExpect(content().string(allOf(containsString("« vélo »"), containsString("état : Neuf"),
+                        containsString("envoi"), containsString("lots uniquement"))));
+
+        // Création invalide, puis doublon
+        mvc.perform(post("/moi/recherches").with(Csrf.jeton()).cookie(cookie).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("nom", "x"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(post("/moi/recherches").with(Csrf.jeton()).cookie(cookie).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("nom", "Meubles"))
+                .andExpect(status().isConflict());
+
+        // Suppression par formulaire
+        mvc.perform(post(url).with(Csrf.jeton()).cookie(cookie).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("_method", "DELETE").param("_etag", "*"))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, "/moi/recherches?message=recherche-supprimee"));
+        mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie"))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void resultatsEtListe_conditionnelles() throws Exception {
+        String url = creer(VELOS_63);
+        for (String adresse : new String[]{url, "/moi/recherches"}) {
+            String etag = mvc.perform(get(adresse).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie")))
+                    .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+            mvc.perform(get(adresse).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie"))
+                            .header(HttpHeaders.IF_NONE_MATCH, etag))
+                    .andExpect(status().isNotModified());
+        }
+    }
 }

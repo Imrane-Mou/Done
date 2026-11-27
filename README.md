@@ -2,38 +2,251 @@
 
 TP Web Serveur — ISIMA — Yannick Loiseau.
 
-Binôme : _<À COMPLÉTER : Prénom NOM 1, Prénom NOM 2>_
+**Binôme : _<À COMPLÉTER : Prénom NOM 1, Prénom NOM 2>_**
 
-Application Web de dons d'objets entre particuliers : annonces, recherche et
-filtrage, recherches sauvegardées avec notifications, favoris, lots et
-messagerie interne. Interface HTML rendue côté serveur et API hypermédia
-(HAL / HAL-FORMS) sur les mêmes URL, par négociation de contenu.
+Application Web de dons d'objets entre particuliers : annonces (titre, description,
+état, date, zone, remise en main propre ou par envoi, mots-clés), recherche et
+filtrage, recherches sauvegardées avec notification (désactivable), favoris, lots
+d'objets d'un même donneur et messagerie interne.
+
+Une seule application sert **deux représentations sur les mêmes URL**, choisies par
+négociation de contenu (`Accept`) :
+
+- une **interface HTML** rendue côté serveur (Thymeleaf, aucun JavaScript requis) ;
+- une **API hypermédia** (HAL, HAL-FORMS, `application/json`) pour d'autres clients
+  (SPA/PWA, mobile, ligne de commande), avec des erreurs au format RFC 9457.
+
+L'application est **sans état** (aucune session HTTP), **conditionnelle** (ETag,
+`Last-Modified`, `If-None-Match`, `If-Match`), **cacheable** (politiques
+`Cache-Control` et `Vary` explicites) et prête pour un **reverse proxy** avec
+plusieurs instances.
+
+---
 
 ## Versions
 
 | Élément | Version |
 |---|---|
 | Spring Boot | **3.5.16** (dernière version stable de la branche 3.x) |
-| Java (cible de compilation) | 21 (`maven.compiler.release=21`) |
+| Java (cible de compilation) | 21 (`maven.compiler.release=21`) — testé sur JDK 25 |
 | Maven (via le wrapper `mvnw`) | 3.9.16 |
+| Base de développement / tests | H2 2.3 en mémoire, `MODE=PostgreSQL` |
+| Base de production | PostgreSQL (pilote et Flyway fournis) |
 
-> start.spring.io ne propose plus que Spring Boot 4.x : le squelette 3.x a donc été
-> écrit à la main (parent `spring-boot-starter-parent:3.5.16`) et le wrapper généré
-> avec `mvn wrapper:wrapper`.
+> start.spring.io ne propose plus que Spring Boot 4.x : le squelette 3.x a été écrit
+> à la main (parent `spring-boot-starter-parent:3.5.16`), le wrapper généré par
+> `mvn wrapper:wrapper`.
 
 ## Prérequis
 
-Un JDK 21 ou plus récent. **Ni Maven ni base de données à installer** : le wrapper
-`mvnw` télécharge Maven, et la base H2 est embarquée en développement.
+**Un JDK 21 ou plus récent, et rien d'autre** : le wrapper `mvnw` télécharge Maven,
+la base H2 est embarquée, le serveur web (Tomcat) est inclus dans le jar.
 
-## Démarrage rapide
+## Démarrage
 
 ```bash
-./mvnw verify                                             # compiler et tester
-./mvnw spring-boot:run -Dspring-boot.run.profiles=dev     # lancer en développement
+./scripts/run.sh          # profil dev : H2 en mémoire + jeu de démonstration
 ```
 
-L'application écoute sur <http://localhost:8080/>.
+Puis <http://localhost:8080/>. (Variable `PORT` pour changer de port.)
 
-_Documentation complète (scripts, comptes de démonstration, exemples `curl`,
-bascule PostgreSQL) : à venir._
+| Script | Rôle |
+|---|---|
+| `scripts/build.sh` | construit le jar exécutable `target/plateforme-dons.jar` (tests compris) |
+| `scripts/run.sh` | lance l'application en profil `dev` (utilise le jar s'il existe) |
+| `scripts/test.sh` | lance tous les tests et vérifie la couverture (JaCoCo) |
+
+Le jar est autonome : `java -jar target/plateforme-dons.jar --spring.profiles.active=dev`.
+
+### Comptes de démonstration (profil `dev`)
+
+Tous ont le mot de passe **`motdepasse`**.
+
+| Pseudo | Rôle dans le jeu de données |
+|---|---|
+| `marie` | donneuse (vélo, lot « Équipement de cuisine »…) ; a reçu un message de Lucie |
+| `paul` | donneur (lot « Tout pour bébé », informatique…) |
+| `lucie` | recherche sauvegardée « Vélos dans le Puy-de-Dôme », conversation avec Marie |
+| `karim` | recherche sauvegardée « Informatique par envoi » |
+
+### URL utiles
+
+| URL | Contenu |
+|---|---|
+| `/` | accueil (HTML) / point d'entrée hypermédia (HAL) |
+| `/annonces`, `/lots` | annonces et lots |
+| `/documentation` | documentation des relations (`curies`) et des types d'erreur |
+| `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | sondes du répartiteur |
+| `/actuator/info` | nom et version de l'application |
+| `/h2-console` | console H2 (profil `dev` seulement ; JDBC URL `jdbc:h2:mem:dons`, utilisateur `sa`) |
+
+---
+
+## Utiliser l'API
+
+Un client ne connaît **que** `/` : toutes les autres URL se découvrent par les liens
+(`_links`) et, en HAL-FORMS, par les écritures possibles (`_templates`), calculées
+selon les droits de l'appelant.
+
+```bash
+# HTML (représentation par défaut, comme un navigateur)
+curl -i http://localhost:8080/annonces
+
+# HAL : point d'entrée, puis une annonce
+curl -s -H 'Accept: application/hal+json' http://localhost:8080/
+curl -i -H 'Accept: application/hal+json' http://localhost:8080/annonces/1
+
+# HAL-FORMS : découverte des écritures possibles (_templates)
+curl -s -H 'Accept: application/prs.hal-forms+json' http://localhost:8080/
+
+# Recherche filtrée (mêmes paramètres que le formulaire HTML)
+curl -s -H 'Accept: application/json' \
+  'http://localhost:8080/annonces?departement=63&motsCles=velo&etats=A_REPARER&tri=recent&size=5'
+
+# Représentation indisponible → 406 (application/problem+json)
+curl -i -H 'Accept: application/xml' http://localhost:8080/annonces/1
+```
+
+### Requêtes conditionnelles et cache
+
+```bash
+# ETag de l'annonce, puis requête conditionnelle → 304 Not Modified, sans corps
+ETAG=$(curl -s -D- -o/dev/null -H 'Accept: application/json' http://localhost:8080/annonces/1 \
+       | tr -d '\r' | awk '/^ETag:/{print $2}')
+curl -i -H 'Accept: application/json' -H "If-None-Match: $ETAG" http://localhost:8080/annonces/1
+
+# Les validateurs et la politique de cache sont visibles dans les en-têtes
+curl -sI -H 'Accept: application/json' http://localhost:8080/annonces/1   # ETag, Last-Modified, Cache-Control, Vary
+```
+
+### Authentification (sans session)
+
+```bash
+# POST /jetons : jeton signé (corps JSON) + cookie HttpOnly
+JETON=$(curl -s -X POST -H 'Content-Type: application/json' \
+        -d '{"pseudo":"marie","motDePasse":"motdepasse"}' \
+        http://localhost:8080/jetons | python3 -c 'import sys,json;print(json.load(sys.stdin)["jeton"])')
+
+curl -s -H "Authorization: Bearer $JETON" -H 'Accept: application/json' http://localhost:8080/moi
+```
+
+### Écritures conditionnelles (`If-Match`)
+
+```bash
+# Sans If-Match → 428 Precondition Required
+curl -i -X PATCH -H "Authorization: Bearer $JETON" -H 'Content-Type: application/json' \
+     -d '{"statut":"RESERVEE"}' http://localhost:8080/annonces/1
+
+# Avec l'ETag courant → 200 et nouvel ETag ; avec un ETag périmé → 412 Precondition Failed
+ETAG=$(curl -s -D- -o/dev/null -H "Authorization: Bearer $JETON" -H 'Accept: application/json' \
+       http://localhost:8080/annonces/1 | tr -d '\r' | awk '/^ETag:/{print $2}')
+curl -i -X PATCH -H "Authorization: Bearer $JETON" -H "If-Match: $ETAG" \
+     -H 'Content-Type: application/merge-patch+json' -d '{"statut":"RESERVEE"}' \
+     http://localhost:8080/annonces/1
+
+# Remplacement complet (PUT) d'une annonce
+curl -i -X PUT -H "Authorization: Bearer $JETON" -H 'If-Match: *' -H 'Content-Type: application/json' \
+     -d '{"titre":"Vélo de ville révisé","description":"Freins changés, prêt à rouler","etat":"BON_ETAT",
+          "codePostal":"63000","ville":"Clermont-Ferrand","modeRemise":"MAIN_PROPRE","motsCles":["velo"]}' \
+     http://localhost:8080/annonces/1
+```
+
+### Autres exemples
+
+```bash
+# Créer une annonce publiée (201 + Location) ; les recherches sauvegardées correspondantes sont notifiées
+curl -i -X POST -H "Authorization: Bearer $JETON" -H 'Content-Type: application/json' \
+     -d '{"titre":"Lampe de chevet","description":"Lampe en laiton, abat-jour en lin","etat":"BON_ETAT",
+          "codePostal":"63000","ville":"Clermont-Ferrand","modeRemise":"MAIN_PROPRE",
+          "motsCles":["luminaire"],"statut":"PUBLIEE"}' \
+     http://localhost:8080/annonces
+
+# Favori (idempotent), recherche sauvegardée, notifications
+curl -i -X PUT -H "Authorization: Bearer $JETON" http://localhost:8080/moi/favoris/14
+curl -i -X POST -H "Authorization: Bearer $JETON" -H 'Content-Type: application/json' \
+     -d '{"nom":"Vélos 63","departement":"63","motsCles":["velo"]}' http://localhost:8080/moi/recherches
+curl -s -H "Authorization: Bearer $JETON" -H 'Accept: application/json' 'http://localhost:8080/moi/notifications?lue=false'
+
+# Ouvrir une conversation (201 ; 303 si elle existe déjà) puis écrire
+curl -i -X POST -H "Authorization: Bearer $JETON" -H 'Content-Type: application/json' \
+     -d '{"annonceId":14}' http://localhost:8080/conversations
+```
+
+---
+
+## Passage en production (PostgreSQL)
+
+Le schéma est versionné par **Flyway** et écrit en **SQL portable** : les mêmes
+migrations s'appliquent à H2 (développement) et à PostgreSQL (production). Basculer ne
+demande **aucune modification de code**, seulement le profil `prod` et des variables
+d'environnement :
+
+| Variable | Rôle |
+|---|---|
+| `SPRING_PROFILES_ACTIVE=prod` | active le profil de production |
+| `BDD_URL` | `jdbc:postgresql://hote:5432/dons` |
+| `BDD_UTILISATEUR`, `BDD_MOTDEPASSE` | identifiants de la base |
+| `BDD_POOL` | taille du pool HikariCP (défaut 10) |
+| `CLE_SECRETE` | clé de signature des jetons (≥ 32 octets, **identique sur toutes les instances**) — obligatoire : l'application refuse de démarrer avec la clé de développement |
+| `PORT`, `CONTEXTE` | port d'écoute (défaut 8080), préfixe de contexte éventuel |
+| `APP_NOTIFICATIONS_RATTRAPAGE_ACTIF=true` | rattrapage des notifications — sur **une seule** instance |
+
+```bash
+createdb dons
+export SPRING_PROFILES_ACTIVE=prod BDD_URL=jdbc:postgresql://localhost:5432/dons \
+       BDD_UTILISATEUR=dons BDD_MOTDEPASSE=secret CLE_SECRETE="$(openssl rand -base64 48)"
+java -jar target/plateforme-dons.jar
+```
+
+### Démonstration : 2 instances derrière nginx
+
+```bash
+./scripts/build.sh
+export CLE_SECRETE="$(openssl rand -base64 48)"
+docker compose -f docker-compose.prod.yml up
+# → http://localhost:8080/dons/
+```
+
+`docker-compose.prod.yml` démarre PostgreSQL, **deux instances** de l'application et
+**nginx** (`deploiement/nginx.conf`, commenté) : répartition sans affinité de session,
+en-têtes `X-Forwarded-*` (hôte, schéma, préfixe `/dons`), cache partagé qui respecte
+les en-têtes de l'application et n'est jamais utilisé pour une requête authentifiée.
+
+---
+
+## Tests
+
+```bash
+./scripts/test.sh      # 413 tests ; rapport de couverture : target/site/jacoco/index.html
+```
+
+| Niveau | Paquetage | Exemples |
+|---|---|---|
+| Unitaires (sans Spring) | `unitaire/` | jeton HMAC, ETag, normalisation des mots-clés, zones, services (Mockito) |
+| Dépôts (`@DataJpaTest`) | `depot/` | un test par critère de recherche, contraintes SQL, schéma validé contre Flyway |
+| Tranches web (`@WebMvcTest`) | `web/` | représentations HAL/HTML, affordances selon les droits, négociation, erreurs |
+| Fonctionnels (`@SpringBootTest`) | `fonctionnel/` | parcours complet, requêtes et écritures conditionnelles (dont 409 concurrent), cache, autorisations, absence de session, reverse proxy, hypermédia |
+
+Couverture des lignes : **93 %** au total ; le seuil de **80 %** est vérifié par
+`verify` sur chaque paquetage `service` et `web`.
+
+---
+
+## Organisation du code
+
+```
+src/main/java/fr/isima/web/dons/
+├── config/      sécurité sans état, négociation de contenu, cache, JPA, propriétés
+├── domaine/     entités, énumérations, invariants (cycle de vie, lot, conversation)
+├── depot/       Spring Data JPA ; SpecificationsAnnonce = l'unique implémentation du filtrage
+├── service/     règles métier, autorisations, transactions, événements, notifications
+├── securite/    jeton signé HMAC-SHA256, filtre, point d'entrée et refus négociés
+└── web/         un contrôleur par ressource (HTML + HAL), assembleurs, erreurs RFC 9457
+src/main/resources/
+├── db/migration/          V1 schéma, V2 mots-clés (tous profils)
+├── db/migration-dev/      V900 jeu de démonstration (profil dev)
+└── templates/, static/    vues Thymeleaf, une feuille de style
+```
+
+La conception détaillée (schéma d'URL, représentations, codes de statut, cache,
+passage à l'échelle) est décrite dans le rapport (`RAPPORT.pdf`).
