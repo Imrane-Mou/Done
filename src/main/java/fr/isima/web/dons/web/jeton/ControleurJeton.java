@@ -6,6 +6,7 @@ import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.web.support.EcrivainProbleme;
 import fr.isima.web.dons.web.support.TypesMedias;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -18,11 +19,12 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -36,7 +38,6 @@ import java.util.Optional;
  * expire le cookie. Aucun état serveur n'est créé ni à nettoyer.
  */
 @Controller
-@RequestMapping("/jetons")
 public class ControleurJeton {
 
     /**
@@ -69,7 +70,7 @@ public class ControleurJeton {
     }
 
     /** Client programmatique : {@code 201} + {@code {jeton, expireLe}} + {@code Set-Cookie}. */
-    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @PostMapping(value = "/jetons", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> creer(@Valid @RequestBody DemandeJeton demande, HttpServletRequest requete) {
         return authentifier(demande)
                 .<ResponseEntity<?>>map(utilisateur -> jetonCree(utilisateur, requete))
@@ -80,7 +81,7 @@ public class ControleurJeton {
      * Formulaire HTML de {@code /connexion} : {@code 303 See Other} vers {@code retour}
      * (ou {@code /moi}) avec le cookie ; en cas d'échec, retour au formulaire.
      */
-    @PostMapping(consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    @PostMapping(value = "/jetons", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
     public ResponseEntity<?> creerDepuisFormulaire(@Valid DemandeJeton demande, BindingResult erreurs,
                                                    @RequestParam(name = "retour", required = false) String retour,
                                                    HttpServletRequest requete) {
@@ -104,12 +105,22 @@ public class ControleurJeton {
     }
 
     /** Déconnexion : cookie expiré ; {@code 204}, ou {@code 303} vers l'accueil depuis un formulaire. */
-    @DeleteMapping
+    @DeleteMapping("/jetons")
     public ResponseEntity<Void> supprimer(HttpServletRequest requete) {
         ResponseEntity.BodyBuilder reponse = TypesMedias.estSoumissionFormulaire(requete)
-                ? voirAutre(ServletUriComponentsBuilder.fromCurrentContextPath().path("/").build().toUri())
+                ? voirAutre(ServletUriComponentsBuilder.fromCurrentContextPath().path("/")
+                        .queryParam("message", "deconnexion").build().toUri())
                 : ResponseEntity.status(HttpStatus.NO_CONTENT).cacheControl(CacheControl.noStore());
         return reponse.header(HttpHeaders.SET_COOKIE, cookieJeton.expirer(requete)).build();
+    }
+
+    /** Affordance HTML : formulaire de connexion (il poste sur {@code /jetons}). */
+    @GetMapping(value = "/connexion", produces = MediaType.TEXT_HTML_VALUE)
+    public String connexionHtml(@RequestParam(name = "retour", required = false) String retour, Model modele,
+                                HttpServletResponse reponse) {
+        reponse.setHeader(HttpHeaders.CACHE_CONTROL, CacheControl.noStore().getHeaderValue());
+        modele.addAttribute("retour", cheminLocal(retour));
+        return "utilisateur/connexion";
     }
 
     private Optional<UtilisateurAuthentifie> authentifier(DemandeJeton demande) {

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org" th:fragment="page(titre, contenu)">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title th:replace="${titre}">Plateforme de dons</title>
+    <link rel="stylesheet" th:href="@{/css/style.css}">
+</head>
+<body>
+<a class="evitement" href="#contenu">Aller au contenu</a>
+<header th:replace="~{layout/navigation :: navigation}"></header>
+<main id="contenu" class="conteneur">
+    <th:block th:with="texte=${param.message != null ? #messages.msgOrNull('message.' + param.message[0]) : null}">
+        <p class="message" role="status" th:if="${texte != null}" th:text="${texte}">Confirmation</p>
+    </th:block>
+    <th:block th:replace="${contenu}"></th:block>
+</main>
+<footer class="pied">
+    <p class="conteneur">Plateforme de dons — TP Web Serveur, ISIMA. Donner plutôt que jeter.</p>
+</footer>
+</body>
+</html>

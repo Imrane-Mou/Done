@@ -89,6 +89,11 @@ public class ServiceAnnonce {
                 .orElseThrow(() -> RessourceIntrouvableException.de("Annonce", id));
     }
 
+    /** Annonce que l'appelant peut modifier (formulaire d'édition) : {@code 404} / {@code 403} sinon. */
+    public Annonce consulterModifiable(Long id, Long appelantId) {
+        return modifiable(id, appelantId, VersionAttendue.QUELCONQUE);
+    }
+
     // ---------------------------------------------------------------- écriture
 
     @Transactional

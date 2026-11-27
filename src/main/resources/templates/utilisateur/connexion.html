@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Se connecter — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <h1>Se connecter</h1>
+    <p class="erreurs" role="alert" th:if="${param.erreur != null}" th:text="#{erreur.identifiants}">
+        Pseudo ou mot de passe incorrect.
+    </p>
+    <!-- Aucune session : POST /jetons renvoie un cookie HttpOnly contenant un jeton signé. -->
+    <form th:action="@{/jetons}" method="post" class="formulaire">
+        <input type="hidden" name="retour" th:if="${retour != null}" th:value="${retour}">
+        <div class="champ">
+            <label for="pseudo">Pseudo</label>
+            <input type="text" id="pseudo" name="pseudo" required autocomplete="username" autofocus>
+        </div>
+        <div class="champ">
+            <label for="motDePasse">Mot de passe</label>
+            <input type="password" id="motDePasse" name="motDePasse" required autocomplete="current-password">
+        </div>
+        <div class="boutons">
+            <button type="submit" class="bouton">Se connecter</button>
+            <a th:href="@{/inscription}">Créer un compte</a>
+        </div>
+    </form>
+</div>
+</body>
+</html>

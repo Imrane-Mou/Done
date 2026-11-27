@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="|${annonce.titre} — Plateforme de dons|">Annonce</title>
+</head>
+<body>
+<div id="contenu-page" class="detail">
+    <p class="fil"><a th:href="@{/annonces}">← Toutes les annonces</a></p>
+
+    <article>
+        <h1 th:text="${annonce.titre}">Titre</h1>
+        <p class="pastille" th:if="${annonce.statut.name() != 'PUBLIEE'}" th:text="${annonce.statut.libelle}">Réservée</p>
+
+        <dl class="caracteristiques">
+            <dt>État</dt>
+            <dd th:text="${annonce.etatLibelle}">Bon état</dd>
+            <dt>Lieu</dt>
+            <dd th:text="|${annonce.zone.codePostal} ${annonce.zone.ville}|">63000 Clermont-Ferrand</dd>
+            <dt>Remise</dt>
+            <dd th:text="${annonce.modeRemiseLibelle}">En main propre</dd>
+            <dt>Donneur</dt>
+            <dd><a th:href="@{/utilisateurs/{pseudo}(pseudo=${annonce.donneurPseudo})}"
+                   th:text="${annonce.donneurNomAffichage}">Marie</a></dd>
+            <th:block th:if="${annonce.datePublication != null}">
+                <dt>Publiée le</dt>
+                <dd><time th:datetime="${annonce.datePublication}"
+                          th:text="${@dates.jourHeure(annonce.datePublication)}">1 janvier 2026</time></dd>
+            </th:block>
+        </dl>
+
+        <div class="description" th:text="${annonce.description}">Description</div>
+
+        <ul class="mots-cles" th:unless="${annonce.motsCles.isEmpty()}" aria-label="Mots-clés">
+            <li th:each="motCle : ${annonce.motsCles}">
+                <a th:href="@{/annonces(motsCles=${motCle})}" th:text="${motCle}">mot-cle</a>
+            </li>
+        </ul>
+    </article>
+
+    <!-- Actions du donneur : mêmes URL et méthodes HTTP que l'API (_method), même contrôle de version (_etag). -->
+    <section class="actions" th:if="${estDonneur}" aria-label="Gérer l'annonce">
+        <h2>Gérer l'annonce</h2>
+        <a class="bouton" th:href="@{/annonces/{id}/editer(id=${annonce.id})}">Modifier</a>
+        <form th:each="statut : ${transitions}" th:action="@{/annonces/{id}(id=${annonce.id})}" method="post"
+              class="en-ligne">
+            <input type="hidden" name="_method" value="PATCH">
+            <input type="hidden" name="_etag" th:value="${etag}">
+            <input type="hidden" name="statut" th:value="${statut}">
+            <button type="submit" class="bouton secondaire" th:text="#{'action.statut.' + ${statut}}">Publier</button>
+        </form>
+        <form th:if="${annonce.statut.name() != 'RETIREE'}" th:action="@{/annonces/{id}(id=${annonce.id})}"
+              method="post" class="en-ligne">
+            <input type="hidden" name="_method" value="DELETE">
+            <input type="hidden" name="_etag" th:value="${etag}">
+            <button type="submit" class="bouton danger">Retirer l'annonce</button>
+        </form>
+    </section>
+</div>
+</body>
+</html>

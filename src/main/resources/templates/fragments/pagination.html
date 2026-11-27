@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<body>
+<nav th:fragment="pagination(page)" class="pagination" aria-label="Pagination"
+     th:if="${page != null and page.totalPages > 1}">
+    <a th:if="${page.precedente != null}" th:href="${page.precedente}" rel="prev">← Page précédente</a>
+    <span th:text="|Page ${page.numero + 1} sur ${page.totalPages}|">Page 1 sur 3</span>
+    <a th:if="${page.suivante != null}" th:href="${page.suivante}" rel="next">Page suivante →</a>
+</nav>
+</body>
+</html>

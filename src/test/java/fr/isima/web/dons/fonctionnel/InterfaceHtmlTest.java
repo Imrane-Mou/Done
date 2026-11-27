@@ -1,0 +1,237 @@
+package fr.isima.web.dons.fonctionnel;
+
+import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.StatutAnnonce;
+import fr.isima.web.dons.domaine.Utilisateur;
+import fr.isima.web.dons.depot.DepotAnnonce;
+import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MvcResult;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/** Parcours HTML de bout en bout : cookie de jeton, CSRF, _method, _etag, 303. */
+class InterfaceHtmlTest extends TestFonctionnelBase {
+
+    @Autowired
+    private DepotAnnonce depotAnnonce;
+
+    private Utilisateur marie;
+
+    @BeforeEach
+    void preparer() {
+        marie = fabrique.utilisateur("marie");
+        fabrique.annonce(marie).titre("Vélo de ville").motsCles("velo").enregistrer();
+        fabrique.synchroniser();
+    }
+
+    private Cookie cookie(String pseudo) {
+        return new Cookie("jeton", jetonPour(pseudo));
+    }
+
+    @Test
+    void accueil_sansAccept_htmlParDefaut() throws Exception {
+        mvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                .andExpect(content().string(allOf(containsString("Dernières annonces"), containsString("Vélo de ville"),
+                        containsString("S'inscrire"))))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=60")));
+    }
+
+    @Test
+    void accueil_authentifie_navigationPersonnaliseeEtCachePrive() throws Exception {
+        mvc.perform(get("/").accept(MediaType.TEXT_HTML).cookie(cookie("marie")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("Se déconnecter"), containsString("marie"))))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("private")));
+    }
+
+    @Test
+    void feuilleDeStyle_urlVersionneeEtCacheLong() throws Exception {
+        String page = mvc.perform(get("/annonces").accept(MediaType.TEXT_HTML))
+                .andReturn().getResponse().getContentAsString();
+        String css = page.replaceAll("(?s).*href=\"(/css/style-[0-9a-f]+\\.css)\".*", "$1");
+        assertThat(css).startsWith("/css/style-");
+
+        mvc.perform(get(css))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=31536000")))
+                // Identique pour tous : pas de Vary sur l'identité de l'appelant (cache partagé efficace)
+                .andExpect(header().stringValues(HttpHeaders.VARY,
+                        org.hamcrest.Matchers.everyItem(not(containsString("Cookie")))));
+    }
+
+    @Test
+    void detail_html_conditionnel304() throws Exception {
+        Long id = depotAnnonce.findAll().getFirst().getId();
+        MvcResult premiere = mvc.perform(get("/annonces/" + id).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, "\"annonce-" + id + "-0-html\""))
+                .andReturn();
+
+        mvc.perform(get("/annonces/" + id).accept(MediaType.TEXT_HTML)
+                        .header(HttpHeaders.IF_NONE_MATCH, premiere.getResponse().getHeader(HttpHeaders.ETAG)))
+                .andExpect(status().isNotModified());
+    }
+
+    @Test
+    void creationEditionStatutRetrait_parFormulaires() throws Exception {
+        // Création (publication immédiate)
+        String location = mvc.perform(post("/annonces").with(csrf()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("titre", "Table basse en chêne").param("description", "Plateau massif, quelques rayures")
+                        .param("etat", "BON_ETAT").param("codePostal", "63000").param("ville", "Clermont-Ferrand")
+                        .param("modeRemise", "MAIN_PROPRE").param("motsCles", "meuble, salon").param("statut", "PUBLIEE"))
+                .andExpect(status().isSeeOther())
+                .andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
+        assertThat(location).matches("/annonces/\\d+\\?message=annonce-publiee");
+        String url = location.substring(0, location.indexOf('?'));
+
+        // Page de l'annonce : le message de confirmation est traduit, l'ETag est embarqué
+        String page = mvc.perform(get(location).accept(MediaType.TEXT_HTML).cookie(cookie("marie")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Votre annonce est publiée.")))
+                .andReturn().getResponse().getContentAsString();
+        String etag = page.replaceAll("(?s).*name=\"_etag\" value=\"([^\"]+)\".*", "$1").replace("&quot;", "\"");
+        assertThat(etag).endsWith("-html-p\"");
+
+        // Édition avec _method=PUT et _etag
+        mvc.perform(post(url).with(csrf()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("_method", "PUT").param("_etag", etag)
+                        .param("titre", "Table basse en chêne massif").param("description", "Plateau massif, quelques rayures")
+                        .param("etat", "BON_ETAT").param("codePostal", "63000").param("ville", "Clermont-Ferrand")
+                        .param("modeRemise", "MAIN_PROPRE").param("motsCles", "meuble"))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, url + "?message=annonce-modifiee"));
+
+        // Le même formulaire renvoyé avec l'ancien ETag est refusé : la modification aurait été perdue
+        mvc.perform(post(url).with(csrf()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("_method", "PATCH").param("_etag", etag).param("statut", "RESERVEE"))
+                .andExpect(status().isPreconditionFailed());
+
+        Annonce enBase = depotAnnonce.findById(Long.valueOf(url.substring(url.lastIndexOf('/') + 1))).orElseThrow();
+        assertThat(enBase.getTitre()).isEqualTo("Table basse en chêne massif");
+        assertThat(enBase.getStatut()).isEqualTo(StatutAnnonce.PUBLIEE);
+    }
+
+    @Test
+    void retrait_parFormulaireDelete() throws Exception {
+        Annonce annonce = depotAnnonce.findAll().getFirst();
+        String url = "/annonces/" + annonce.getId();
+
+        mvc.perform(post(url).with(csrf()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("_method", "DELETE").param("_etag", "\"annonce-" + annonce.getId() + "-0-html-p\""))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, "/annonces?donneur=moi&message=annonce-retiree"));
+        assertThat(depotAnnonce.findById(annonce.getId()).orElseThrow().getStatut()).isEqualTo(StatutAnnonce.RETIREE);
+    }
+
+    @Test
+    void mesAnnonces_html() throws Exception {
+        fabrique.annonce(marie).titre("Brouillon visible de moi seule").statut(StatutAnnonce.BROUILLON).enregistrer();
+        fabrique.synchroniser();
+
+        mvc.perform(get("/annonces").queryParam("donneur", "moi").accept(MediaType.TEXT_HTML).cookie(cookie("marie")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("Mes annonces"), containsString("Brouillon visible de moi seule"))));
+        mvc.perform(get("/annonces").accept(MediaType.TEXT_HTML))
+                .andExpect(content().string(not(containsString("Brouillon visible de moi seule"))));
+    }
+
+    @Test
+    void inscription_formulaire_303PuisConnexion() throws Exception {
+        mvc.perform(get("/inscription").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Créer un compte")));
+
+        mvc.perform(post("/utilisateurs").with(csrf()).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("pseudo", "Lucie").param("email", "lucie@exemple.fr")
+                        .param("motDePasse", "un-mot-de-passe").param("nomAffichage", "Lucie B."))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, "/connexion?message=inscription-reussie"));
+
+        mvc.perform(get("/connexion").queryParam("message", "inscription-reussie").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Votre compte est créé")));
+        assertThat(depotUtilisateur.findByPseudo("lucie")).isPresent();
+    }
+
+    @Test
+    void inscription_pseudoPris_409ReaffichageAvecMessage() throws Exception {
+        mvc.perform(post("/utilisateurs").with(csrf()).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("pseudo", "marie").param("email", "autre@exemple.fr")
+                        .param("motDePasse", "un-mot-de-passe").param("nomAffichage", "Autre Marie"))
+                .andExpect(status().isConflict())
+                .andExpect(content().string(allOf(containsString("déjà utilisé"), not(containsString("un-mot-de-passe")))));
+    }
+
+    @Test
+    void connexion_pageAvecRetourEtErreur() throws Exception {
+        mvc.perform(get("/connexion").queryParam("retour", "/annonces/nouvelle").queryParam("erreur", "identifiants")
+                        .accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("Pseudo ou mot de passe incorrect"),
+                        containsString("value=\"/annonces/nouvelle\""))))
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"));
+    }
+
+    @Test
+    void messageInconnu_ignore() throws Exception {
+        mvc.perform(get("/").queryParam("message", "<script>alert(1)</script>").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("<script>alert"))));
+    }
+
+    @Test
+    void profil_html() throws Exception {
+        mvc.perform(get("/utilisateurs/marie").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(allOf(containsString("Compte marie"), containsString("Vélo de ville"))));
+    }
+
+    @Test
+    void pageHtml_neCreeNiSessionNiCookieCsrfPourUnAnonyme() throws Exception {
+        MvcResult resultat = mvc.perform(get("/annonces").accept(MediaType.TEXT_HTML)).andReturn();
+        assertThat(resultat.getRequest().getSession(false)).isNull();
+        assertThat(resultat.getResponse().getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
+    }
+
+    @Test
+    void pageHtmlAuthentifiee_jetonCsrfDansUnCookieEtNonEnSession() throws Exception {
+        MvcResult resultat = mvc.perform(get("/annonces").accept(MediaType.TEXT_HTML).cookie(cookie("marie"))).andReturn();
+        assertThat(resultat.getRequest().getSession(false)).isNull();
+        assertThat(resultat.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anySatisfy(c -> assertThat(c).startsWith("XSRF-TOKEN="));
+        assertThat(resultat.getResponse().getContentAsString()).contains("name=\"_csrf\"");
+    }
+
+    @Test
+    void formulaireConnexion_reussi_cookiePuisPageMoi() throws Exception {
+        mvc.perform(post("/jetons").with(csrf()).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("pseudo", "marie").param("motDePasse", "motdepasse").param("retour", "/annonces"))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost/annonces"))
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, startsWith("jeton=")));
+    }
+}

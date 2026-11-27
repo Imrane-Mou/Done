@@ -4,6 +4,21 @@ import fr.isima.web.dons.config.ConfigurationCache;
 import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.CritereRecherche;
+import fr.isima.web.dons.domaine.Etat;
+import fr.isima.web.dons.domaine.ModeRemise;
+import fr.isima.web.dons.domaine.StatutAnnonce;
+import fr.isima.web.dons.domaine.Zone;
+import fr.isima.web.dons.service.ServiceUtilisateur;
+import fr.isima.web.dons.web.support.PageDto;
+import fr.isima.web.dons.web.support.Redirections;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.servlet.ModelAndView;
+import java.util.Arrays;
 import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.ServiceAnnonce;
@@ -66,10 +81,13 @@ public class ControleurAnnonce {
     static final MediaType[] PRODUITS_HAL = {TypesMedias.HAL_TYPE, TypesMedias.HAL_FORMS_TYPE, MediaType.APPLICATION_JSON};
 
     private final ServiceAnnonce service;
+    private final ServiceUtilisateur serviceUtilisateur;
     private final AssembleurAnnonce assembleur;
 
-    public ControleurAnnonce(ServiceAnnonce service, AssembleurAnnonce assembleur) {
+    public ControleurAnnonce(ServiceAnnonce service, ServiceUtilisateur serviceUtilisateur,
+                             AssembleurAnnonce assembleur) {
         this.service = service;
+        this.serviceUtilisateur = serviceUtilisateur;
         this.assembleur = assembleur;
     }
 
@@ -211,14 +229,171 @@ public class ControleurAnnonce {
         return ResponseEntity.noContent().build();
     }
 
+    // ===================================================== représentation HTML
+
+    /** Recherche HTML : mêmes critères, même service, même logique conditionnelle que la variante HAL. */
+    @GetMapping(produces = MediaType.TEXT_HTML_VALUE)
+    public String rechercherHtml(@Valid @ModelAttribute("criteres") CritereRecherche criteres, BindingResult erreurs,
+                                 @RequestParam(required = false) String donneur,
+                                 @RequestParam(defaultValue = "recent") String tri,
+                                 @PageableDefault(size = 20) Pageable pagination,
+                                 @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                 Model modele, ServletWebRequest requete) {
+        referentiels(modele).addAttribute("tri", tri).addAttribute("donneur", donneur)
+                .addAttribute("mesAnnonces", MOI.equals(donneur));
+        if (erreurs.hasErrors()) {
+            requete.getResponse().setStatus(HttpStatus.BAD_REQUEST.value());
+            Conditionnel.cache(requete, ConfigurationCache.AUCUN);
+            return "annonce/liste";
+        }
+        Page<Annonce> page = rechercher(criteres, donneur, tri, pagination, moi);
+        CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
+        if (Conditionnel.nonModifie(requete, etagCollection(page, MediaType.TEXT_HTML, moi, requete.getRequest()),
+                Conditionnel.derniereModification(page, Annonce::getDateModification), cache)) {
+            return null;
+        }
+        Conditionnel.cache(requete, cache);
+        modele.addAttribute("annonces", page.map(a -> AnnonceDto.de(a, null)).getContent())
+                .addAttribute("page", PageDto.de(page));
+        return "annonce/liste";
+    }
+
+    @GetMapping(value = "/{id}", produces = MediaType.TEXT_HTML_VALUE)
+    public String detailHtml(@PathVariable Long id, @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                             Model modele, ServletWebRequest requete) {
+        Long appelant = Appelant.id(moi);
+        CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
+        VersionAnnonce version = service.versionConsultable(id, appelant);
+        if (Conditionnel.nonModifie(requete, etag(version, MediaType.TEXT_HTML, appelant),
+                version.dateModification(), cache)) {
+            return null;
+        }
+        Annonce annonce = service.consulter(id, appelant);
+        String etag = etag(annonce, MediaType.TEXT_HTML, appelant);
+        Conditionnel.actualiser(requete, etag, annonce.getDateModification());
+        Conditionnel.cache(requete, cache);
+        boolean estDonneur = annonce.estDonneePar(appelant);
+        modele.addAttribute("annonce", AnnonceDto.de(annonce, null))
+                .addAttribute("estDonneur", estDonneur)
+                // ETag de la version affichée : renvoyé par les formulaires (_etag → If-Match)
+                .addAttribute("etag", etag)
+                .addAttribute("transitions", estDonneur ? transitionsProposees(annonce.getStatut()) : List.of());
+        return "annonce/detail";
+    }
+
+    /** Affordance HTML : formulaire de création, prérempli avec la zone par défaut du donneur. */
+    @GetMapping(value = "/nouvelle", produces = MediaType.TEXT_HTML_VALUE)
+    public String nouvelleHtml(@AuthenticationPrincipal UtilisateurAuthentifie moi, Model modele,
+                               ServletWebRequest requete) {
+        FormulaireAnnonce formulaire = new FormulaireAnnonce();
+        Zone zone = serviceUtilisateur.parId(moi.getId()).getZoneDefaut();
+        if (zone != null) {
+            formulaire.setCodePostal(zone.getCodePostal());
+            formulaire.setVille(zone.getVille());
+        }
+        Conditionnel.cache(requete, ConfigurationCache.PRIVE);
+        modele.addAttribute("formulaire", formulaire);
+        return vueFormulaire(modele, null, null);
+    }
+
+    /** Affordance HTML : formulaire prérempli, réservé au donneur. */
+    @GetMapping(value = "/{id}/editer", produces = MediaType.TEXT_HTML_VALUE)
+    public String editerHtml(@PathVariable Long id, @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                             Model modele, ServletWebRequest requete) {
+        Annonce annonce = service.consulterModifiable(id, moi.getId());
+        Conditionnel.cache(requete, ConfigurationCache.PRIVE);
+        modele.addAttribute("formulaire", FormulaireAnnonce.depuis(annonce));
+        return vueFormulaire(modele, id, etag(annonce, MediaType.TEXT_HTML, moi.getId()));
+    }
+
+    @PostMapping(consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public ModelAndView creerDepuisFormulaire(@Valid @ModelAttribute("formulaire") FormulaireAnnonce formulaire,
+                                              BindingResult erreurs,
+                                              @AuthenticationPrincipal UtilisateurAuthentifie moi, Model modele) {
+        if (erreurs.hasErrors()) {
+            return formulaireInvalide(modele, null, null);
+        }
+        Annonce annonce = service.creer(moi.getId(), formulaire.versDonnees());
+        return Redirections.voirAutre("/annonces/{id}?message={message}", annonce.getId(),
+                annonce.getStatut() == StatutAnnonce.PUBLIEE ? "annonce-publiee" : "annonce-creee");
+    }
+
+    /** {@code _method=PUT} ; l'ETag affiché revient par le champ {@code _etag}. */
+    @PutMapping(value = "/{id}", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public ModelAndView modifierDepuisFormulaire(@PathVariable Long id,
+                                                 @Valid @ModelAttribute("formulaire") FormulaireAnnonce formulaire,
+                                                 BindingResult erreurs,
+                                                 @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                                 Model modele, HttpServletRequest requete) {
+        VersionAttendue attendue = Conditionnel.versionAttendue(requete, TYPE, id);
+        if (erreurs.hasErrors()) {
+            return formulaireInvalide(modele, id, requete.getHeader(HttpHeaders.IF_MATCH));
+        }
+        service.remplacer(id, moi.getId(), attendue, formulaire.versDonnees());
+        return Redirections.voirAutre("/annonces/{id}?message=annonce-modifiee", id);
+    }
+
+    /** {@code _method=PATCH} : changement de statut depuis la page de l'annonce. */
+    @PatchMapping(value = "/{id}", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public ModelAndView modifierDepuisFormulaire(@PathVariable Long id,
+                                                 @Valid @ModelAttribute ModificationAnnonce modification,
+                                                 BindingResult erreurs,
+                                                 @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                                 HttpServletRequest requete) {
+        VersionAttendue attendue = Conditionnel.versionAttendue(requete, TYPE, id);
+        if (erreurs.hasErrors()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Modification invalide");
+        }
+        service.modifierPartiellement(id, moi.getId(), attendue, modification.versDonnees());
+        return Redirections.voirAutre("/annonces/{id}?message=statut-modifie", id);
+    }
+
+    /** {@code _method=DELETE} : retrait, puis retour à « mes annonces ». */
+    @DeleteMapping(value = "/{id}", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public ModelAndView supprimerDepuisFormulaire(@PathVariable Long id,
+                                                  @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                                  HttpServletRequest requete) {
+        service.retirer(id, moi.getId(), Conditionnel.versionAttendue(requete, TYPE, id));
+        return Redirections.voirAutre("/annonces?donneur=moi&message=annonce-retiree");
+    }
+
+    /** Statuts proposés au donneur (le retrait a son propre bouton). */
+    static List<StatutAnnonce> transitionsProposees(StatutAnnonce courant) {
+        return Arrays.stream(StatutAnnonce.values())
+                .filter(courant::peutPasserA)
+                .filter(cible -> cible != StatutAnnonce.RETIREE)
+                .toList();
+    }
+
+    private static Model referentiels(Model modele) {
+        return modele.addAttribute("etats", Etat.values())
+                .addAttribute("modesRemise", ModeRemise.values())
+                .addAttribute("tris", TriAnnonce.values());
+    }
+
+    private static String vueFormulaire(Model modele, Long id, String etag) {
+        referentiels(modele).addAttribute("id", id).addAttribute("etag", etag)
+                .addAttribute("mode", id == null ? "creation" : "edition");
+        return "annonce/formulaire";
+    }
+
+    /** Formulaire réaffiché avec ses erreurs : {@code 400}, sans perte de saisie. */
+    private static ModelAndView formulaireInvalide(Model modele, Long id, String etag) {
+        ModelAndView vue = new ModelAndView(vueFormulaire(modele, id, etag), modele.asMap());
+        vue.setStatus(HttpStatus.BAD_REQUEST);
+        return vue;
+    }
+
     // ------------------------------------------------- validateurs (partagés)
 
     /**
      * ETag d'une annonce pour un appelant : la représentation d'un appelant
-     * authentifié est personnalisée (affordances du donneur), son ETag aussi.
+     * authentifié est personnalisée (affordances du donneur, pseudo et jeton CSRF
+     * de la page HTML…), son ETag l'est donc aussi — y compris d'un utilisateur à
+     * l'autre sur un même navigateur.
      */
     static String etag(Long id, long version, Long donneurId, MediaType media, Long appelantId) {
-        String perspective = appelantId == null ? "" : appelantId.equals(donneurId) ? "-p" : "-u";
+        String perspective = appelantId == null ? "" : appelantId.equals(donneurId) ? "-p" : "-u" + appelantId;
         return Conditionnel.etagRessource(TYPE, id, version, Conditionnel.variante(media) + perspective);
     }
 

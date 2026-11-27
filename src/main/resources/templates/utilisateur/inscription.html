@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Créer un compte — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <h1>Créer un compte</h1>
+    <form th:action="@{/utilisateurs}" th:object="${formulaire}" method="post" class="formulaire" novalidate>
+        <div class="erreurs" role="alert" th:if="${#fields.hasAnyErrors()}">
+            Le formulaire contient des erreurs : corrigez les champs signalés.
+        </div>
+
+        <div class="champ">
+            <label for="pseudo">Pseudo <small>(public, 3 à 30 caractères : minuscules, chiffres, « _ » ou « - »)</small></label>
+            <input type="text" id="pseudo" th:field="*{pseudo}" required minlength="3" maxlength="30"
+                   autocomplete="username" th:errorclass="invalide">
+            <p class="erreur" th:if="${#fields.hasErrors('pseudo')}" th:errors="*{pseudo}"></p>
+        </div>
+
+        <div class="champ">
+            <label for="nomAffichage">Nom affiché</label>
+            <input type="text" id="nomAffichage" th:field="*{nomAffichage}" required maxlength="60"
+                   autocomplete="name" th:errorclass="invalide">
+            <p class="erreur" th:if="${#fields.hasErrors('nomAffichage')}" th:errors="*{nomAffichage}"></p>
+        </div>
+
+        <div class="champ">
+            <label for="email">Adresse électronique <small>(jamais affichée)</small></label>
+            <input type="email" id="email" th:field="*{email}" required maxlength="254" autocomplete="email"
+                   th:errorclass="invalide">
+            <p class="erreur" th:if="${#fields.hasErrors('email')}" th:errors="*{email}"></p>
+        </div>
+
+        <div class="champ">
+            <label for="motDePasse">Mot de passe <small>(8 caractères au moins)</small></label>
+            <input type="password" id="motDePasse" name="motDePasse" required minlength="8" maxlength="72"
+                   autocomplete="new-password" th:classappend="${#fields.hasErrors('motDePasse')} ? 'invalide'">
+            <p class="erreur" th:if="${#fields.hasErrors('motDePasse')}" th:errors="*{motDePasse}"></p>
+        </div>
+
+        <div class="boutons">
+            <button type="submit" class="bouton">Créer mon compte</button>
+            <a th:href="@{/connexion}">J'ai déjà un compte</a>
+        </div>
+    </form>
+</div>
+</body>
+</html>

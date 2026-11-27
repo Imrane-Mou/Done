@@ -141,6 +141,14 @@ public final class Conditionnel {
         }
     }
 
+    /** Politique de cache d'une réponse {@code 200} rendue par une vue (pas de {@code ResponseEntity}). */
+    public static void cache(ServletWebRequest requete, CacheControl cache) {
+        HttpServletResponse reponse = requete.getResponse();
+        if (reponse != null) {
+            reponse.setHeader(HttpHeaders.CACHE_CONTROL, cache.getHeaderValue());
+        }
+    }
+
     /** Pose ETag et (s'il est connu) Last-Modified sur une réponse d'écriture. */
     public static <B extends ResponseEntity.HeadersBuilder<B>> B validateurs(B reponse, String etag, Instant derniereModif) {
         reponse.eTag(etag);

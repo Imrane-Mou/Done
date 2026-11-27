@@ -27,6 +27,9 @@ spring:
     cache.cachecontrol:
       max-age: 365d
       cache-public: true
+  # Interface en français (y compris les messages de validation), quelle que soit la langue du navigateur.
+  web.locale: fr
+  web.locale-resolver: fixed
   threads.virtual.enabled: true
 
 server:

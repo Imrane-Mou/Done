@@ -231,7 +231,7 @@ class AuthentificationTest extends TestFonctionnelBase {
                         .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("_method", "DELETE")
                         .cookie(new Cookie("jeton", jetonPour("marie"))))
                 .andExpect(status().isSeeOther())
-                .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost/"))
+                .andExpect(header().string(HttpHeaders.LOCATION, "http://localhost/?message=deconnexion"))
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")));
     }
 
