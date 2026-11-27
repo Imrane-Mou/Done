@@ -39,6 +39,14 @@ public abstract class TestFonctionnelBase {
         return serviceJeton.emettre(depotUtilisateur.findByPseudo(pseudo).orElseThrow());
     }
 
+    /** ETag courant de la représentation HAL d'une ressource, lue par l'utilisateur donné. */
+    protected String etag(String url, String pseudo) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(url)
+                        .accept("application/hal+json")
+                        .header(org.springframework.http.HttpHeaders.AUTHORIZATION, bearer(pseudo)))
+                .andReturn().getResponse().getHeader(org.springframework.http.HttpHeaders.ETAG);
+    }
+
     /** Valeur d'en-tête {@code Authorization} pour l'utilisateur. */
     protected String bearer(String pseudo) {
         return "Bearer " + jetonPour(pseudo);

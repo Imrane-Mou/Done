@@ -35,17 +35,17 @@ public class AssembleurAnnonce implements RepresentationModelAssembler<Annonce, 
      */
     public EntityModel<AnnonceDto> toModel(Annonce annonce, Long appelantId, Boolean enFavori) {
         Long id = annonce.getId();
-        Link self = linkTo(methodOn(ControleurAnnonce.class).detailHal(id, null)).withSelfRel();
+        Link self = linkTo(methodOn(ControleurAnnonce.class).detailHal(id, null, null)).withSelfRel();
         if (annonce.estDonneePar(appelantId)) {
             self = self
-                    .andAffordance(afford(methodOn(ControleurAnnonce.class).modifier(id, null, null)))
-                    .andAffordance(afford(methodOn(ControleurAnnonce.class).modifierPartiellement(id, null, null)))
-                    .andAffordance(afford(methodOn(ControleurAnnonce.class).supprimer(id, null)));
+                    .andAffordance(afford(methodOn(ControleurAnnonce.class).modifier(id, null, null, null)))
+                    .andAffordance(afford(methodOn(ControleurAnnonce.class).modifierPartiellement(id, null, null, null)))
+                    .andAffordance(afford(methodOn(ControleurAnnonce.class).supprimer(id, null, null)));
         }
         EntityModel<AnnonceDto> modele = EntityModel.of(AnnonceDto.de(annonce, enFavori), self);
         modele.add(linkTo(methodOn(ControleurUtilisateur.class)
-                .detailHal(annonce.getDonneur().getPseudo())).withRel("donneur"));
-        modele.add(linkTo(methodOn(ControleurAnnonce.class).motsClesHal(id, null)).withRel("mots-cles"));
+                .detailHal(annonce.getDonneur().getPseudo(), null)).withRel("donneur"));
+        modele.add(linkTo(methodOn(ControleurAnnonce.class).motsClesHal(id, null, null)).withRel("mots-cles"));
         modele.add(linkTo(ControleurAnnonce.class).withRel(IanaLinkRelations.COLLECTION));
         return modele;
     }

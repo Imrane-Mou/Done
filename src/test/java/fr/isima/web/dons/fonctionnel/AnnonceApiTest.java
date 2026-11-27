@@ -81,6 +81,7 @@ class AnnonceApiTest extends TestFonctionnelBase {
         String url = creerVelo();
 
         mvc.perform(put(url).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .header(HttpHeaders.IF_MATCH, etag(url, "marie"))
                         .contentType(MediaType.APPLICATION_JSON).accept(HAL)
                         .content(VELO.replace("Vélo de ville", "Vélo de course").replace("63000", "69003")
                                 .replace("Clermont-Ferrand", "Lyon")))
@@ -94,6 +95,7 @@ class AnnonceApiTest extends TestFonctionnelBase {
         String url = creerVelo();
 
         mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .header(HttpHeaders.IF_MATCH, etag(url, "marie"))
                         .contentType("application/merge-patch+json").accept(HAL).content("{\"statut\":\"RESERVEE\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statut").value("RESERVEE"))
@@ -104,10 +106,10 @@ class AnnonceApiTest extends TestFonctionnelBase {
     void ecritures_nonProprietaire_403() throws Exception {
         String url = creerVelo();
 
-        mvc.perform(put(url).header(HttpHeaders.AUTHORIZATION, bearer("paul"))
+        mvc.perform(put(url).header(HttpHeaders.AUTHORIZATION, bearer("paul")).header(HttpHeaders.IF_MATCH, "*")
                         .contentType(MediaType.APPLICATION_JSON).accept(HAL).content(VELO))
                 .andExpect(status().isForbidden());
-        mvc.perform(delete(url).header(HttpHeaders.AUTHORIZATION, bearer("paul")))
+        mvc.perform(delete(url).header(HttpHeaders.AUTHORIZATION, bearer("paul")).header(HttpHeaders.IF_MATCH, "*"))
                 .andExpect(status().isForbidden());
     }
 
@@ -115,7 +117,8 @@ class AnnonceApiTest extends TestFonctionnelBase {
     void supprimer_retireLAnnonce_invisiblePourLesAutres() throws Exception {
         String url = creerVelo();
 
-        mvc.perform(delete(url).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+        mvc.perform(delete(url).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .header(HttpHeaders.IF_MATCH, etag(url, "marie")))
                 .andExpect(status().isNoContent());
         mvc.perform(get(url).accept(HAL)).andExpect(status().isNotFound());
         mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
@@ -144,6 +147,7 @@ class AnnonceApiTest extends TestFonctionnelBase {
                 .andExpect(jsonPath("$._links.annonce.href").value("http://localhost" + url));
 
         mvc.perform(put(motsCles).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .header(HttpHeaders.IF_MATCH, etag(url, "marie"))
                         .contentType(MediaType.APPLICATION_JSON).accept(HAL).content("{\"motsCles\":[\"Ville\"]}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.motsCles", containsInAnyOrder("ville")));

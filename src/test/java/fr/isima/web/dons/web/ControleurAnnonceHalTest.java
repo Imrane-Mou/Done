@@ -1,5 +1,6 @@
 package fr.isima.web.dons.web;
 
+import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
@@ -62,7 +63,10 @@ class ControleurAnnonceHalTest extends TrancheWebBase {
                 new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), 42L);
         annonce.ajouterMotCle(new MotCle("velo"));
         annonce.changerStatut(StatutAnnonce.PUBLIEE, Instant.parse("2026-11-20T09:12:00Z"));
+        org.springframework.test.util.ReflectionTestUtils.setField(annonce, "version", 0L);
         when(service.consulter(eq(42L), any())).thenReturn(annonce);
+        when(service.versionConsultable(eq(42L), any())).thenReturn(
+                new VersionAnnonce(42L, 0L, Instant.parse("2026-11-21T14:03:00Z"), StatutAnnonce.PUBLIEE, 1L));
     }
 
     @Test
@@ -208,7 +212,7 @@ class ControleurAnnonceHalTest extends TrancheWebBase {
 
     @Test
     void detail_inconnu_appelDuService() throws Exception {
-        when(service.consulter(eq(7L), isNull())).thenThrow(
+        when(service.versionConsultable(eq(7L), isNull())).thenThrow(
                 fr.isima.web.dons.service.RessourceIntrouvableException.de("Annonce", 7L));
         mvc.perform(get("/annonces/7").accept(HAL)).andExpect(status().isNotFound());
     }

@@ -15,6 +15,6 @@ public class AssembleurUtilisateur implements RepresentationModelAssembler<Utili
     @Override
     public EntityModel<UtilisateurDto> toModel(Utilisateur utilisateur) {
         return EntityModel.of(UtilisateurDto.publicDe(utilisateur),
-                linkTo(methodOn(ControleurUtilisateur.class).detailHal(utilisateur.getPseudo())).withSelfRel());
+                linkTo(methodOn(ControleurUtilisateur.class).detailHal(utilisateur.getPseudo(), null)).withSelfRel());
     }
 }

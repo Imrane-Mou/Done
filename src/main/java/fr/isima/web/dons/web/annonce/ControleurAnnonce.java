@@ -1,12 +1,17 @@
 package fr.isima.web.dons.web.annonce;
 
+import fr.isima.web.dons.config.ConfigurationCache;
+import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.ServiceAnnonce;
+import fr.isima.web.dons.service.VersionAttendue;
+import fr.isima.web.dons.web.support.Conditionnel;
 import fr.isima.web.dons.web.support.Pagination;
 import fr.isima.web.dons.web.support.TypesMedias;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -15,6 +20,7 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.hateoas.EntityModel;
 import org.springframework.hateoas.IanaLinkRelations;
 import org.springframework.hateoas.PagedModel;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
@@ -29,6 +35,7 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.context.request.ServletWebRequest;
 
 import java.util.List;
 
@@ -38,8 +45,13 @@ import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
 
 /**
  * Ressource annonce. <b>Un seul contrôleur par ressource</b> : les représentations
- * HAL / HAL-FORMS / JSON (ici) et HTML partagent les mêmes URL et le même service,
- * seule la sérialisation diffère (négociation de contenu sur {@code Accept}).
+ * HAL / HAL-FORMS / JSON (ici) et HTML partagent les mêmes URL, le même service et
+ * la même logique conditionnelle ; seule la sérialisation diffère (négociation sur
+ * {@code Accept}).
+ * <p>
+ * Lectures : ETag + Last-Modified + Cache-Control, {@code 304} si le client est à
+ * jour. Écritures : {@code If-Match} obligatoire ({@code 428}), version vérifiée
+ * dans la transaction ({@code 412}).
  */
 @Controller
 @RequestMapping("/annonces")
@@ -48,6 +60,10 @@ public class ControleurAnnonce {
     /** Valeur de {@code donneur} désignant l'appelant : ses annonces, brouillons compris. */
     static final String MOI = "moi";
     static final String MERGE_PATCH = "application/merge-patch+json";
+    static final String TYPE = "annonce";
+
+    /** Représentations programmatiques, dans l'ordre de préférence du serveur. */
+    static final MediaType[] PRODUITS_HAL = {TypesMedias.HAL_TYPE, TypesMedias.HAL_FORMS_TYPE, MediaType.APPLICATION_JSON};
 
     private final ServiceAnnonce service;
     private final AssembleurAnnonce assembleur;
@@ -65,8 +81,15 @@ public class ControleurAnnonce {
             @RequestParam(required = false) String donneur,
             @RequestParam(defaultValue = "recent") String tri,
             @PageableDefault(size = 20) Pageable pagination,
-            @AuthenticationPrincipal UtilisateurAuthentifie moi) {
+            @AuthenticationPrincipal UtilisateurAuthentifie moi,
+            ServletWebRequest requete) {
         Page<Annonce> page = rechercher(criteres, donneur, tri, pagination, moi);
+        MediaType media = TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL);
+        CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
+        if (Conditionnel.nonModifie(requete, etagCollection(page, media, moi, requete.getRequest()),
+                Conditionnel.derniereModification(page, Annonce::getDateModification), cache)) {
+            return null;
+        }
         Long appelant = Appelant.id(moi);
         List<EntityModel<AnnonceDto>> contenu = page.getContent().stream()
                 .map(annonce -> assembleur.toModel(annonce, appelant, null)).toList();
@@ -75,25 +98,39 @@ public class ControleurAnnonce {
             modele.mapLink(IanaLinkRelations.SELF,
                     lien -> lien.andAffordance(afford(methodOn(ControleurAnnonce.class).creer(null, null))));
         }
-        return ResponseEntity.ok(modele);
+        return ResponseEntity.ok().cacheControl(cache).body(modele);
     }
 
+    /** {@code If-None-Match: *} est accepté : un POST crée toujours une nouvelle ressource, sans écrasement. */
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = {TypesMedias.HAL, TypesMedias.HAL_FORMS, MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<EntityModel<AnnonceDto>> creer(@Valid @RequestBody FormulaireAnnonce formulaire,
                                                          @AuthenticationPrincipal UtilisateurAuthentifie moi) {
         Annonce annonce = service.creer(moi.getId(), formulaire.versDonnees());
         EntityModel<AnnonceDto> modele = assembleur.toModel(annonce, moi.getId(), null);
-        return ResponseEntity.created(modele.getRequiredLink(IanaLinkRelations.SELF).toUri()).body(modele);
+        return Conditionnel.validateurs(ResponseEntity.created(modele.getRequiredLink(IanaLinkRelations.SELF).toUri()),
+                        etag(annonce, PRODUITS_HAL[0], moi.getId()), annonce.getDateModification())
+                .body(modele);
     }
 
     // ------------------------------------------------------- ressource unique
 
     @GetMapping(value = "/{id}", produces = {TypesMedias.HAL, TypesMedias.HAL_FORMS, MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<EntityModel<AnnonceDto>> detailHal(@PathVariable Long id,
-                                                             @AuthenticationPrincipal UtilisateurAuthentifie moi) {
+                                                             @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                                             ServletWebRequest requete) {
         Long appelant = Appelant.id(moi);
-        return ResponseEntity.ok(assembleur.toModel(service.consulter(id, appelant), appelant, null));
+        MediaType media = TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL);
+        CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
+        // 1. Validateurs seuls (projection par clé primaire) : 304 sans charger ni sérialiser l'annonce.
+        VersionAnnonce version = service.versionConsultable(id, appelant);
+        if (Conditionnel.nonModifie(requete, etag(version, media, appelant), version.dateModification(), cache)) {
+            return null;
+        }
+        // 2. Représentation complète.
+        Annonce annonce = service.consulter(id, appelant);
+        Conditionnel.actualiser(requete, etag(annonce, media, appelant), annonce.getDateModification());
+        return ResponseEntity.ok().cacheControl(cache).body(assembleur.toModel(annonce, appelant, null));
     }
 
     /** Remplacement complet. */
@@ -101,9 +138,10 @@ public class ControleurAnnonce {
             produces = {TypesMedias.HAL, TypesMedias.HAL_FORMS, MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<EntityModel<AnnonceDto>> modifier(@PathVariable Long id,
                                                             @Valid @RequestBody FormulaireAnnonce formulaire,
-                                                            @AuthenticationPrincipal UtilisateurAuthentifie moi) {
-        Annonce annonce = service.remplacer(id, moi.getId(), formulaire.versDonnees());
-        return ResponseEntity.ok(assembleur.toModel(annonce, moi.getId(), null));
+                                                            @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                                            HttpServletRequest requete) {
+        VersionAttendue attendue = Conditionnel.versionAttendue(requete, TYPE, id);
+        return representationEcrite(service.remplacer(id, moi.getId(), attendue, formulaire.versDonnees()), moi, requete);
     }
 
     /** Modification partielle, dont le changement de statut ({@code {"statut":"PUBLIEE"}}). */
@@ -111,15 +149,17 @@ public class ControleurAnnonce {
             produces = {TypesMedias.HAL, TypesMedias.HAL_FORMS, MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<EntityModel<AnnonceDto>> modifierPartiellement(
             @PathVariable Long id, @Valid @RequestBody ModificationAnnonce modification,
-            @AuthenticationPrincipal UtilisateurAuthentifie moi) {
-        Annonce annonce = service.modifierPartiellement(id, moi.getId(), modification.versDonnees());
-        return ResponseEntity.ok(assembleur.toModel(annonce, moi.getId(), null));
+            @AuthenticationPrincipal UtilisateurAuthentifie moi, HttpServletRequest requete) {
+        VersionAttendue attendue = Conditionnel.versionAttendue(requete, TYPE, id);
+        return representationEcrite(
+                service.modifierPartiellement(id, moi.getId(), attendue, modification.versDonnees()), moi, requete);
     }
 
     /** Retrait de l'annonce. */
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> supprimer(@PathVariable Long id, @AuthenticationPrincipal UtilisateurAuthentifie moi) {
-        service.retirer(id, moi.getId());
+    public ResponseEntity<Void> supprimer(@PathVariable Long id, @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                          HttpServletRequest requete) {
+        service.retirer(id, moi.getId(), Conditionnel.versionAttendue(requete, TYPE, id));
         return ResponseEntity.noContent().build();
     }
 
@@ -127,19 +167,36 @@ public class ControleurAnnonce {
 
     @GetMapping(value = "/{id}/mots-cles", produces = {TypesMedias.HAL, TypesMedias.HAL_FORMS, MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<EntityModel<MotsClesAnnonce>> motsClesHal(@PathVariable Long id,
-                                                                    @AuthenticationPrincipal UtilisateurAuthentifie moi) {
-        return ResponseEntity.ok(modeleMotsCles(service.consulter(id, Appelant.id(moi))));
+                                                                    @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                                                    ServletWebRequest requete) {
+        Long appelant = Appelant.id(moi);
+        String variante = "mots-cles-" + Conditionnel.variante(TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL));
+        CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
+        VersionAnnonce version = service.versionConsultable(id, appelant);
+        if (Conditionnel.nonModifie(requete, Conditionnel.etagRessource(TYPE, id, version.version(), variante),
+                version.dateModification(), cache)) {
+            return null;
+        }
+        Annonce annonce = service.consulter(id, appelant);
+        Conditionnel.actualiser(requete, Conditionnel.etagRessource(TYPE, id, annonce.getVersion(), variante),
+                annonce.getDateModification());
+        return ResponseEntity.ok().cacheControl(cache).body(modeleMotsCles(annonce));
     }
 
     @PutMapping(value = "/{id}/mots-cles", consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = {TypesMedias.HAL, TypesMedias.HAL_FORMS, MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<EntityModel<MotsClesAnnonce>> remplacerMotsCles(
             @PathVariable Long id, @Valid @RequestBody MotsClesAnnonce motsCles,
-            @AuthenticationPrincipal UtilisateurAuthentifie moi) {
-        return ResponseEntity.ok(modeleMotsCles(service.remplacerMotsCles(id, moi.getId(), motsCles.motsCles())));
+            @AuthenticationPrincipal UtilisateurAuthentifie moi, HttpServletRequest requete) {
+        VersionAttendue attendue = Conditionnel.versionAttendue(requete, TYPE, id);
+        Annonce annonce = service.remplacerMotsCles(id, moi.getId(), attendue, motsCles.motsCles());
+        String variante = "mots-cles-" + Conditionnel.variante(TypesMedias.choisir(requete, PRODUITS_HAL));
+        return Conditionnel.validateurs(ResponseEntity.ok(),
+                        Conditionnel.etagRessource(TYPE, id, annonce.getVersion(), variante), annonce.getDateModification())
+                .body(modeleMotsCles(annonce));
     }
 
-    /** Ajout idempotent. */
+    /** Ajout idempotent (opération sur un ensemble : pas de mise à jour perdue possible, pas d'If-Match). */
     @PutMapping("/{id}/mots-cles/{libelle}")
     public ResponseEntity<Void> ajouterMotCle(@PathVariable Long id, @PathVariable String libelle,
                                               @AuthenticationPrincipal UtilisateurAuthentifie moi) {
@@ -154,7 +211,40 @@ public class ControleurAnnonce {
         return ResponseEntity.noContent().build();
     }
 
+    // ------------------------------------------------- validateurs (partagés)
+
+    /**
+     * ETag d'une annonce pour un appelant : la représentation d'un appelant
+     * authentifié est personnalisée (affordances du donneur), son ETag aussi.
+     */
+    static String etag(Long id, long version, Long donneurId, MediaType media, Long appelantId) {
+        String perspective = appelantId == null ? "" : appelantId.equals(donneurId) ? "-p" : "-u";
+        return Conditionnel.etagRessource(TYPE, id, version, Conditionnel.variante(media) + perspective);
+    }
+
+    static String etag(VersionAnnonce version, MediaType media, Long appelantId) {
+        return etag(version.id(), version.version(), version.donneurId(), media, appelantId);
+    }
+
+    static String etag(Annonce annonce, MediaType media, Long appelantId) {
+        return etag(annonce.getId(), annonce.getVersion(), annonce.getDonneur().getId(), media, appelantId);
+    }
+
+    static String etagCollection(Page<Annonce> page, MediaType media, UtilisateurAuthentifie moi,
+                                 HttpServletRequest requete) {
+        String perspective = moi == null ? "anonyme" : "u" + moi.getId();
+        return Conditionnel.etagCollection(page, media, Conditionnel.requeteNormalisee(requete) + "|" + perspective);
+    }
+
     // ---------------------------------------------------------------- interne
+
+    /** Réponse à une écriture : la nouvelle représentation et ses nouveaux validateurs. */
+    private ResponseEntity<EntityModel<AnnonceDto>> representationEcrite(Annonce annonce, UtilisateurAuthentifie moi,
+                                                                         HttpServletRequest requete) {
+        return Conditionnel.validateurs(ResponseEntity.ok(),
+                        etag(annonce, TypesMedias.choisir(requete, PRODUITS_HAL), moi.getId()), annonce.getDateModification())
+                .body(assembleur.toModel(annonce, moi.getId(), null));
+    }
 
     /** Même logique de recherche pour toutes les représentations. */
     Page<Annonce> rechercher(CritereRecherche criteres, String donneur, String tri, Pageable pagination,
@@ -175,7 +265,7 @@ public class ControleurAnnonce {
 
     private static EntityModel<MotsClesAnnonce> modeleMotsCles(Annonce annonce) {
         return EntityModel.of(MotsClesAnnonce.de(annonce),
-                linkTo(methodOn(ControleurAnnonce.class).motsClesHal(annonce.getId(), null)).withSelfRel(),
-                linkTo(methodOn(ControleurAnnonce.class).detailHal(annonce.getId(), null)).withRel("annonce"));
+                linkTo(methodOn(ControleurAnnonce.class).motsClesHal(annonce.getId(), null, null)).withSelfRel(),
+                linkTo(methodOn(ControleurAnnonce.class).detailHal(annonce.getId(), null, null)).withRel("annonce"));
     }
 }

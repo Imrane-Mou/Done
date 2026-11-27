@@ -3,6 +3,7 @@ package fr.isima.web.dons.service;
 import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.depot.DepotMotCle;
 import fr.isima.web.dons.depot.DepotUtilisateur;
+import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.MotCle;
@@ -71,6 +72,16 @@ public class ServiceAnnonce {
         return charger(depot.findAll(criteres(criteresRecherche).and(aPourDonneur(appelantId)), pagination));
     }
 
+    /**
+     * Validateurs d'une annonce consultable par l'appelant, sans charger l'entité :
+     * permet de répondre {@code 304 Not Modified} avant tout chargement ou sérialisation.
+     */
+    public VersionAnnonce versionConsultable(Long id, Long appelantId) {
+        return depot.findVersionById(id)
+                .filter(version -> version.estConsultablePar(appelantId))
+                .orElseThrow(() -> RessourceIntrouvableException.de("Annonce", id));
+    }
+
     /** @throws RessourceIntrouvableException si l'annonce n'existe pas ou n'est pas consultable par l'appelant */
     public Annonce consulter(Long id, Long appelantId) {
         return depot.findAvecDetailsById(id)
@@ -93,8 +104,8 @@ public class ServiceAnnonce {
 
     /** Remplacement complet ({@code PUT}) ; le statut n'est changé que s'il est fourni. */
     @Transactional
-    public Annonce remplacer(Long id, Long appelantId, DonneesAnnonce donnees) {
-        Annonce annonce = modifiable(id, appelantId);
+    public Annonce remplacer(Long id, Long appelantId, VersionAttendue attendue, DonneesAnnonce donnees) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
         annonce.modifier(donnees.titre(), donnees.description(), donnees.etat(),
                 new Zone(donnees.codePostal(), donnees.ville()), donnees.modeRemise());
         annonce.remplacerMotsCles(resoudreMotsCles(donnees.motsCles()));
@@ -106,8 +117,9 @@ public class ServiceAnnonce {
 
     /** Modification partielle ({@code PATCH}, sémantique JSON Merge Patch : {@code null} = inchangé). */
     @Transactional
-    public Annonce modifierPartiellement(Long id, Long appelantId, DonneesAnnonce modifications) {
-        Annonce annonce = modifiable(id, appelantId);
+    public Annonce modifierPartiellement(Long id, Long appelantId, VersionAttendue attendue,
+                                         DonneesAnnonce modifications) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
         Zone zone = annonce.getZone();
         if (modifications.codePostal() != null || modifications.ville() != null) {
             zone = new Zone(valeurOu(modifications.codePostal(), zone.getCodePostal()),
@@ -129,42 +141,48 @@ public class ServiceAnnonce {
 
     /** {@code DELETE} : l'annonce est retirée (conservée pour les conversations et l'historique). */
     @Transactional
-    public Annonce retirer(Long id, Long appelantId) {
-        Annonce annonce = modifiable(id, appelantId);
+    public Annonce retirer(Long id, Long appelantId, VersionAttendue attendue) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
         changerStatut(annonce, StatutAnnonce.RETIREE);
         return depot.saveAndFlush(annonce);
     }
 
     @Transactional
-    public Annonce remplacerMotsCles(Long id, Long appelantId, Set<String> libelles) {
-        Annonce annonce = modifiable(id, appelantId);
+    public Annonce remplacerMotsCles(Long id, Long appelantId, VersionAttendue attendue, Set<String> libelles) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
         annonce.remplacerMotsCles(resoudreMotsCles(libelles));
         return depot.saveAndFlush(annonce);
     }
 
-    /** Ajout idempotent d'un mot-clé (créé s'il n'existe pas encore). */
+    /** Ajout idempotent d'un mot-clé (créé s'il n'existe pas encore) ; sans risque de mise à jour perdue. */
     @Transactional
     public Annonce ajouterMotCle(Long id, Long appelantId, String libelle) {
-        Annonce annonce = modifiable(id, appelantId);
+        Annonce annonce = modifiable(id, appelantId, VersionAttendue.QUELCONQUE);
         resoudreMotsCles(Set.of(libelle)).forEach(annonce::ajouterMotCle);
         return depot.saveAndFlush(annonce);
     }
 
     @Transactional
     public Annonce retirerMotCle(Long id, Long appelantId, String libelle) {
-        Annonce annonce = modifiable(id, appelantId);
+        Annonce annonce = modifiable(id, appelantId, VersionAttendue.QUELCONQUE);
         annonce.retirerMotCle(libelle);
         return depot.saveAndFlush(annonce);
     }
 
     // ------------------------------------------------------------------ interne
 
-    /** Annonce visible de l'appelant ({@code 404} sinon) <b>et</b> dont il est le donneur ({@code 403} sinon). */
-    private Annonce modifiable(Long id, Long appelantId) {
+    /**
+     * Annonce visible de l'appelant ({@code 404} sinon), dont il est le donneur
+     * ({@code 403} sinon) et dans la version attendue ({@code 412} sinon). Une écriture
+     * concurrente validée après ce contrôle est détectée au {@code flush} par
+     * {@code @Version} ({@code OptimisticLockingFailureException}, {@code 409}).
+     */
+    private Annonce modifiable(Long id, Long appelantId, VersionAttendue attendue) {
         Annonce annonce = consulter(id, appelantId);
         if (!annonce.estDonneePar(appelantId)) {
             throw new AccesRefuseException("Seul le donneur peut modifier cette annonce");
         }
+        attendue.verifier(annonce.getVersion());
         return annonce;
     }
 

@@ -12,11 +12,21 @@ spring:
       hibernate.type.preferred_instant_jdbc_type: TIMESTAMP
       # Associations paresseuses chargées par lots (évite le N+1 sur les pages d'annonces).
       hibernate.default_batch_fetch_size: 50
-  mvc.hiddenmethod.filter.enabled: true
+  mvc:
+    # Formulaires HTML : _method=PUT|PATCH|DELETE → mêmes URL et méthodes que l'API.
+    hiddenmethod.filter.enabled: true
+    # Erreurs de Spring MVC au format RFC 9457 (application/problem+json).
+    problemdetails.enabled: true
   data.web.pageable:
     default-page-size: 20
     max-page-size: 100
-  web.resources.chain.strategy.content.enabled: true
+  # Ressources statiques : URL versionnées par empreinte (/css/style-<md5>.css), donc
+  # cacheables un an sans risque — toute modification change l'URL.
+  web.resources:
+    chain.strategy.content.enabled: true
+    cache.cachecontrol:
+      max-age: 365d
+      cache-public: true
   threads.virtual.enabled: true
 
 server:

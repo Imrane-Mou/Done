@@ -1,0 +1,188 @@
+package fr.isima.web.dons.web.support;
+
+import fr.isima.web.dons.domaine.EntiteBase;
+import fr.isima.web.dons.service.VersionAttendue;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.data.domain.Page;
+import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.util.DigestUtils;
+import org.springframework.web.context.request.ServletWebRequest;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/**
+ * Validateurs HTTP (ETag, Last-Modified) et requêtes conditionnelles.
+ * <ul>
+ *   <li><b>ressource unique</b> : ETag <b>fort</b> dérivé de {@code @Version},
+ *       incrémentée par Hibernate à chaque écriture — calculable sans sérialiser
+ *       la représentation (contrairement à {@code ShallowEtagHeaderFilter}) ;</li>
+ *   <li><b>collection</b> : ETag <b>faible</b> ({@code W/}), empreinte des
+ *       couples id:version de la page, du total, du type de média et des filtres ;</li>
+ *   <li><b>écriture</b> : {@code If-Match} obligatoire ({@code 428} sinon), la
+ *       version est comparée dans la transaction ({@code 412} si périmée).</li>
+ * </ul>
+ * Le type de média entre dans l'ETag : les représentations HTML et HAL d'une même
+ * URL diffèrent.
+ */
+public final class Conditionnel {
+
+    /** {@code "type-id-version[-variante]"} ; les ETag faibles ne valent jamais pour {@code If-Match}. */
+    private static final Pattern ETAG_FORT = Pattern.compile("\"([a-z]+)-(\\d+)-(\\d+)(?:-[a-z0-9-]+)?\"");
+
+    private Conditionnel() {
+    }
+
+    // ---------------------------------------------------------------- calcul
+
+    /** ETag fort d'une ressource unique : type + id + version JPA + type de média — {@code "annonce-42-7-hal"}. */
+    public static String etagRessource(String type, Long id, long version, MediaType media) {
+        return etagRessource(type, id, version, variante(media));
+    }
+
+    /** @param variante type de média et, le cas échéant, perspective de l'appelant ({@code "hal-p"}) */
+    public static String etagRessource(String type, Long id, long version, String variante) {
+        return "\"" + type + "-" + id + "-" + version + "-" + variante + "\"";
+    }
+
+    /** ETag faible d'une collection : empreinte MD5 de (ids, versions, total, média, filtres). */
+    public static String etagCollection(Page<? extends EntiteBase> page, MediaType media, String requeteNormalisee) {
+        return etagCollection(page, variante(media), requeteNormalisee);
+    }
+
+    public static String etagCollection(Page<? extends EntiteBase> page, String variante, String requeteNormalisee) {
+        StringBuilder empreinte = new StringBuilder();
+        page.forEach(e -> empreinte.append(e.getId()).append(':').append(e.getVersion()).append(';'));
+        empreinte.append("|total=").append(page.getTotalElements())
+                .append('|').append(variante)
+                .append('|').append(requeteNormalisee);
+        return "W/\"" + DigestUtils.md5DigestAsHex(empreinte.toString().getBytes(StandardCharsets.UTF_8)) + "\"";
+    }
+
+    /** Date de dernière modification d'une page : la plus récente de ses éléments. */
+    public static <T> Instant derniereModification(Page<T> page, Function<T, Instant> date) {
+        return page.stream().map(date).filter(Objects::nonNull).max(Instant::compareTo).orElse(null);
+    }
+
+    /** Paramètres de requête triés (noms et valeurs) : deux écritures équivalentes d'une URL ont le même ETag. */
+    public static String requeteNormalisee(HttpServletRequest requete) {
+        Map<String, String[]> parametres = new TreeMap<>(requete.getParameterMap());
+        return parametres.entrySet().stream()
+                .map(e -> e.getKey() + "=" + Arrays.stream(e.getValue()).sorted().collect(Collectors.joining(",")))
+                .collect(Collectors.joining("&"));
+    }
+
+    /** Suffixe d'ETag d'un type de média. */
+    public static String variante(MediaType media) {
+        if (TypesMedias.HAL_FORMS_TYPE.isCompatibleWith(media)) {
+            return "hal-forms";
+        }
+        if (TypesMedias.HAL_TYPE.isCompatibleWith(media)) {
+            return "hal";
+        }
+        if (MediaType.TEXT_HTML.isCompatibleWith(media)) {
+            return "html";
+        }
+        return media.getSubtype().replaceAll("[^a-z0-9]+", "-");
+    }
+
+    // --------------------------------------------------------------- lecture
+
+    /** @return vrai si {@code 304 Not Modified} a été écrit : le contrôleur doit alors retourner {@code null} */
+    public static boolean nonModifie(ServletWebRequest requete, String etag, Instant derniereModif) {
+        return nonModifie(requete, etag, derniereModif, null);
+    }
+
+    /**
+     * Évalue {@code If-None-Match} puis {@code If-Modified-Since} (RFC 9110 §13.2.2).
+     * ETag et Last-Modified sont posés dans tous les cas ; la politique de cache
+     * l'est aussi sur la réponse {@code 304}, comme l'exige RFC 9110 §15.4.5 (sur
+     * une réponse {@code 200}, c'est le contrôleur qui la pose avec le corps).
+     */
+    public static boolean nonModifie(ServletWebRequest requete, String etag, Instant derniereModif,
+                                     CacheControl cache) {
+        boolean nonModifie = requete.checkNotModified(etag, millisecondes(derniereModif));
+        HttpServletResponse reponse = requete.getResponse();
+        if (nonModifie && reponse != null && cache != null) {
+            reponse.setHeader(HttpHeaders.CACHE_CONTROL, cache.getHeaderValue());
+        }
+        return nonModifie;
+    }
+
+    /**
+     * Ajuste les validateurs posés par {@link #nonModifie} si la représentation
+     * finalement produite correspond à une version plus récente (écriture concurrente
+     * entre l'évaluation et le chargement).
+     */
+    public static void actualiser(ServletWebRequest requete, String etag, Instant derniereModif) {
+        HttpServletResponse reponse = requete.getResponse();
+        if (reponse != null) {
+            reponse.setHeader(HttpHeaders.ETAG, etag);
+            if (derniereModif != null) {
+                reponse.setDateHeader(HttpHeaders.LAST_MODIFIED, millisecondes(derniereModif));
+            }
+        }
+    }
+
+    /** Pose ETag et (s'il est connu) Last-Modified sur une réponse d'écriture. */
+    public static <B extends ResponseEntity.HeadersBuilder<B>> B validateurs(B reponse, String etag, Instant derniereModif) {
+        reponse.eTag(etag);
+        if (derniereModif != null) {
+            reponse.lastModified(derniereModif);
+        }
+        return reponse;
+    }
+
+    /** {@code Last-Modified} a une précision d'une seconde. */
+    public static long millisecondes(Instant instant) {
+        return instant == null ? -1 : instant.truncatedTo(ChronoUnit.SECONDS).toEpochMilli();
+    }
+
+    // -------------------------------------------------------------- écriture
+
+    /**
+     * Versions acceptées par l'écriture d'après {@code If-Match}.
+     * L'ETag de n'importe quelle représentation de la version courante convient
+     * (HTML, HAL, HAL-FORMS…) : la précondition porte sur l'état de la ressource.
+     *
+     * @throws PreconditionRequiseException {@code 428} si l'en-tête est absent
+     */
+    public static VersionAttendue versionAttendue(HttpServletRequest requete, String type, Long id) {
+        List<String> valeurs = Collections.list(requete.getHeaders(HttpHeaders.IF_MATCH)).stream()
+                .flatMap(v -> Arrays.stream(v.split(",")))
+                .map(String::strip)
+                .filter(v -> !v.isEmpty())
+                .toList();
+        if (valeurs.isEmpty()) {
+            throw new PreconditionRequiseException();
+        }
+        if (valeurs.contains("*")) {
+            return VersionAttendue.QUELCONQUE;
+        }
+        Set<Long> versions = new HashSet<>();
+        for (String valeur : valeurs) {
+            Matcher m = ETAG_FORT.matcher(valeur);
+            if (m.matches() && m.group(1).equals(type) && Long.parseLong(m.group(2)) == id) {
+                versions.add(Long.parseLong(m.group(3)));
+            }
+        }
+        return VersionAttendue.parmi(versions);
+    }
+}

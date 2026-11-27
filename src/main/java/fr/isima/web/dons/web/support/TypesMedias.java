@@ -58,6 +58,33 @@ public final class TypesMedias {
     }
 
     /**
+     * Représentation qui sera servie parmi {@code produits} (dans l'ordre de préférence
+     * du serveur) d'après {@code Accept} — même choix que Spring MVC, connu <b>avant</b>
+     * de produire la réponse pour calculer son ETag.
+     */
+    public static MediaType choisir(HttpServletRequest requete, MediaType... produits) {
+        String accept = requete.getHeader(HttpHeaders.ACCEPT);
+        if (accept == null || accept.isBlank()) {
+            return produits[0];
+        }
+        try {
+            List<MediaType> acceptes = MediaType.parseMediaTypes(accept);
+            MediaType meilleur = produits[0];
+            double meilleureQualite = qualite(acceptes, meilleur);
+            for (MediaType produit : produits) {
+                double q = qualite(acceptes, produit);
+                if (q > meilleureQualite) {
+                    meilleur = produit;
+                    meilleureQualite = q;
+                }
+            }
+            return meilleur;
+        } catch (InvalidMediaTypeException e) {
+            return produits[0];
+        }
+    }
+
+    /**
      * Vrai pour une écriture soumise par un formulaire HTML (éventuellement avec
      * {@code _method}) par un navigateur : la réponse est alors un {@code 303 See Other}
      * (POST-redirect-GET) plutôt qu'un statut d'API.

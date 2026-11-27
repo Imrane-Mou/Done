@@ -7,11 +7,20 @@ import org.springframework.data.jpa.domain.Specification;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 import java.util.List;
 import java.util.Optional;
 
 public interface DepotAnnonce extends JpaRepository<Annonce, Long>, JpaSpecificationExecutor<Annonce> {
+
+    /** Validateurs d'une annonce (requête sur la clé primaire, sans jointure ni entité). */
+    @Query("""
+            select new fr.isima.web.dons.depot.VersionAnnonce(a.id, a.version, a.dateModification, a.statut, a.donneur.id)
+            from Annonce a where a.id = :id
+            """)
+    Optional<VersionAnnonce> findVersionById(@Param("id") Long id);
 
     /** Détail d'une annonce : donneur, mots-clés et lot chargés en une requête. */
     @EntityGraph(attributePaths = {"donneur", "motsCles", "lot"})

@@ -6,6 +6,7 @@ import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.web.annonce.FormulaireAnnonce;
 import fr.isima.web.dons.web.annonce.ModificationAnnonce;
 import fr.isima.web.dons.web.support.TypesMedias;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.hateoas.mediatype.hal.forms.HalFormsConfiguration;
@@ -18,6 +19,8 @@ import org.springframework.web.servlet.config.annotation.ContentNegotiationConfi
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import java.util.List;
+
+import static org.springframework.web.accept.ContentNegotiationStrategy.MEDIA_TYPE_ALL_LIST;
 
 /**
  * Négociation de contenu : <b>une ressource = une URL, plusieurs représentations</b>,
@@ -49,13 +52,18 @@ public class ConfigurationWeb implements WebMvcConfigurer {
     /**
      * Sans préférence exprimée ({@code Accept} absent ou {@code *}{@code /*}) : HTML,
      * sauf si la requête transporte elle-même du JSON — c'est alors un client d'API
-     * (ex. {@code curl -d '{...}' /jetons}), qui reçoit du JSON.
+     * (ex. {@code curl -d '{...}' /jetons}), qui reçoit du JSON. Les sondes
+     * {@code /actuator/**} du répartiteur de charge gardent leur représentation JSON.
      */
     @Override
     public void configureContentNegotiation(ContentNegotiationConfigurer configurer) {
         configurer.favorParameter(false)
                 .ignoreAcceptHeader(false)
                 .defaultContentTypeStrategy(requete -> {
+                    HttpServletRequest http = requete.getNativeRequest(HttpServletRequest.class);
+                    if (http != null && http.getRequestURI().startsWith(http.getContextPath() + "/actuator")) {
+                        return MEDIA_TYPE_ALL_LIST;
+                    }
                     String typeContenu = requete.getHeader(HttpHeaders.CONTENT_TYPE);
                     return typeContenu != null && TypesMedias.estJson(typeContenu)
                             ? List.of(MediaType.APPLICATION_JSON)

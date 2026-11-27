@@ -15,6 +15,8 @@ import fr.isima.web.dons.service.AccesRefuseException;
 import fr.isima.web.dons.service.DonneesAnnonce;
 import fr.isima.web.dons.service.RessourceIntrouvableException;
 import fr.isima.web.dons.service.ServiceAnnonce;
+import fr.isima.web.dons.service.VersionAttendue;
+import fr.isima.web.dons.service.VersionPerimeeException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -79,6 +81,7 @@ class ServiceAnnonceTest {
     private Annonce annonceDeMarie(StatutAnnonce statut) {
         Annonce annonce = avecId(new Annonce(marie, "Table basse", "Table basse en chêne massif",
                 Etat.BON_ETAT, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), ID_ANNONCE);
+        ReflectionTestUtils.setField(annonce, "version", 3L);
         if (statut != StatutAnnonce.BROUILLON) {
             annonce.changerStatut(StatutAnnonce.PUBLIEE, MAINTENANT.minusSeconds(3600));
             annonce.changerStatut(statut, MAINTENANT.minusSeconds(3600));
@@ -150,7 +153,7 @@ class ServiceAnnonceTest {
     void remplacer_nonProprietaire_accesRefuseSansEcriture() {
         annonceDeMarie(StatutAnnonce.PUBLIEE);
 
-        assertThatThrownBy(() -> service.remplacer(ID_ANNONCE, paul.getId(), donnees(null, Set.of())))
+        assertThatThrownBy(() -> service.remplacer(ID_ANNONCE, paul.getId(), VersionAttendue.QUELCONQUE, donnees(null, Set.of())))
                 .isInstanceOf(AccesRefuseException.class);
         verify(depot, never()).saveAndFlush(any());
     }
@@ -159,7 +162,7 @@ class ServiceAnnonceTest {
     void remplacer_proprietaire_contenuRemplaceStatutConserve() {
         annonceDeMarie(StatutAnnonce.PUBLIEE);
 
-        Annonce annonce = service.remplacer(ID_ANNONCE, marie.getId(), donnees(null, Set.of("velo")));
+        Annonce annonce = service.remplacer(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, donnees(null, Set.of("velo")));
 
         assertThat(annonce.getTitre()).isEqualTo("Vélo de ville");
         assertThat(annonce.getEtat()).isEqualTo(Etat.A_REPARER);
@@ -170,7 +173,7 @@ class ServiceAnnonceTest {
     void modifierPartiellement_transitionAutorisee_appliquee() {
         annonceDeMarie(StatutAnnonce.PUBLIEE);
 
-        Annonce annonce = service.modifierPartiellement(ID_ANNONCE, marie.getId(),
+        Annonce annonce = service.modifierPartiellement(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE,
                 new DonneesAnnonce(null, null, null, null, null, null, null, StatutAnnonce.RESERVEE));
 
         assertThat(annonce.getStatut()).isEqualTo(StatutAnnonce.RESERVEE);
@@ -180,7 +183,7 @@ class ServiceAnnonceTest {
     void modifierPartiellement_transitionInterdite_exception() {
         annonceDeMarie(StatutAnnonce.PUBLIEE);
 
-        assertThatThrownBy(() -> service.modifierPartiellement(ID_ANNONCE, marie.getId(),
+        assertThatThrownBy(() -> service.modifierPartiellement(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE,
                 new DonneesAnnonce(null, null, null, null, null, null, null, StatutAnnonce.BROUILLON)))
                 .isInstanceOf(TransitionInterditeException.class);
     }
@@ -189,7 +192,7 @@ class ServiceAnnonceTest {
     void modifierPartiellement_champsAbsents_inchanges() {
         annonceDeMarie(StatutAnnonce.PUBLIEE);
 
-        Annonce annonce = service.modifierPartiellement(ID_ANNONCE, marie.getId(),
+        Annonce annonce = service.modifierPartiellement(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE,
                 new DonneesAnnonce("Nouveau titre", null, null, "63200", null, null, null, null));
 
         assertThat(annonce.getTitre()).isEqualTo("Nouveau titre");
@@ -202,13 +205,13 @@ class ServiceAnnonceTest {
     @Test
     void retirer_proprietaire_statutRetiree() {
         annonceDeMarie(StatutAnnonce.RESERVEE);
-        assertThat(service.retirer(ID_ANNONCE, marie.getId()).getStatut()).isEqualTo(StatutAnnonce.RETIREE);
+        assertThat(service.retirer(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE).getStatut()).isEqualTo(StatutAnnonce.RETIREE);
     }
 
     @Test
     void retirer_nonProprietaire_accesRefuse() {
         annonceDeMarie(StatutAnnonce.PUBLIEE);
-        assertThatThrownBy(() -> service.retirer(ID_ANNONCE, paul.getId())).isInstanceOf(AccesRefuseException.class);
+        assertThatThrownBy(() -> service.retirer(ID_ANNONCE, paul.getId(), VersionAttendue.QUELCONQUE)).isInstanceOf(AccesRefuseException.class);
     }
 
     @Test
@@ -222,5 +225,30 @@ class ServiceAnnonceTest {
 
         assertThat(annonce.getMotsCles()).hasSize(1);
         verify(depotMotCle, never()).save(any());
+    }
+
+    @Test
+    void remplacer_versionPerimee_412SansEcriture() {
+        annonceDeMarie(StatutAnnonce.PUBLIEE);
+
+        assertThatThrownBy(() -> service.remplacer(ID_ANNONCE, marie.getId(),
+                VersionAttendue.parmi(Set.of(2L)), donnees(null, Set.of())))
+                .isInstanceOf(VersionPerimeeException.class);
+        verify(depot, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void remplacer_versionCourante_acceptee() {
+        annonceDeMarie(StatutAnnonce.PUBLIEE);
+        assertThat(service.remplacer(ID_ANNONCE, marie.getId(), VersionAttendue.parmi(Set.of(3L)),
+                donnees(null, Set.of())).getTitre()).isEqualTo("Vélo de ville");
+    }
+
+    @Test
+    void remplacer_nonProprietaireAvecVersionPerimee_403AvantLe412() {
+        annonceDeMarie(StatutAnnonce.PUBLIEE);
+        assertThatThrownBy(() -> service.remplacer(ID_ANNONCE, paul.getId(),
+                VersionAttendue.parmi(Set.of(2L)), donnees(null, Set.of())))
+                .isInstanceOf(AccesRefuseException.class);
     }
 }
