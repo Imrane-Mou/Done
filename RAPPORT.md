@@ -1,0 +1,523 @@
+---
+lang: fr
+documentclass: article
+papersize: a4
+fontsize: 10pt
+geometry: margin=2.2cm
+mainfont: STIXGeneral
+sansfont: Helvetica Neue
+monofont: Menlo
+monofontoptions: Scale=0.82
+toc-title: Sommaire
+colorlinks: true
+linkcolor: black
+urlcolor: blue
+---
+
+<!--
+Production du PDF (TikZ à la place des schémas Mermaid, rendus tels quels par GitLab) :
+
+  pandoc RAPPORT.md -o RAPPORT.pdf --toc --number-sections \
+         -V geometry:margin=2.2cm -V lang=fr --pdf-engine=xelatex \
+         -H docs/rapport/en-tete.tex -B docs/rapport/page-de-garde.tex \
+         --lua-filter docs/rapport/filtre-pdf.lua
+-->
+
+# Architecture du système
+
+La plateforme est une application **Spring Boot 3.5** (Java 21) livrée sous forme
+d'un **jar exécutable unique** qui embarque Tomcat : `java -jar plateforme-dons.jar`
+suffit, sans serveur d'application ni base de données à installer. Le même binaire
+sert en développement et en production ; seul le profil (`dev`, `test`, `prod`) et
+des variables d'environnement changent.
+
+```mermaid
+%% tikz: docs/rapport/diagrammes/architecture.tex | Architecture en couches et chemin d'une requête | 0.72
+flowchart TB
+  C["Clients : navigateur (HTML) · SPA, mobile, CLI (HAL, HAL-FORMS, JSON)"] --> P["Reverse proxy nginx : TLS, X-Forwarded-*, répartition sans affinité"]
+  P --> F["Filtres : ForwardedHeaderFilter · FiltreVary · FiltreIfMatchFormulaire · _method<br/>Sécurité sans état : FiltreJeton (Bearer / cookie), CSRF par cookie"]
+  F --> W["web/ : un contrôleur par ressource (HTML + HAL), assembleurs, Conditionnel, GestionnaireErreurs"]
+  W --> S["service/ : règles métier, autorisations, transactions, événements"]
+  S --> D["depot/ : Spring Data JPA, SpecificationsAnnonce"]
+  D --> M["domaine/ : entités, invariants"]
+  M --> B[("H2 en mémoire (dev, tests) · PostgreSQL (prod)")]
+```
+
+| Besoin | Choix | Justification |
+|:---------------|:--------------------------|:----------------------------------------------|
+| Application autonome | jar Spring Boot, Tomcat embarqué | un seul artefact, démarrage par `java -jar` |
+| BDD en développement | H2 en mémoire, `MODE=PostgreSQL` | aucune installation, base neuve à chaque démarrage |
+| BDD en production | PostgreSQL (`BDD_URL`, pool HikariCP) | même SQL Flyway, bascule par configuration seule |
+| Schéma | Flyway, `ddl-auto: none` partout | schéma versionné, identique en dev et en prod |
+| Interface HTML | Thymeleaf, aucun JavaScript requis | rendu serveur, formulaires standard |
+| Clients programmatiques | Spring HATEOAS : HAL et HAL-FORMS | hypermédia normalisé sur les mêmes URL |
+| Sécurité | Spring Security, jeton HMAC-SHA256 | sans session : répartition de charge triviale |
+| Supervision | Actuator (`health`, `info`) | sondes *liveness* / *readiness* pour le répartiteur |
+
+Le code est découpé en quatre couches à **dépendances strictement descendantes**
+(paquetage racine `fr.isima.web.dons`) :
+
+- `domaine/` : entités JPA, énumérations, invariants (cycle de vie d'une annonce,
+  cohérence d'un lot, exclusivité annonce/lot d'une conversation) ;
+- `depot/` : dépôts Spring Data, `SpecificationsAnnonce` (seule implémentation du
+  filtrage), projections légères (`VersionAnnonce`) ;
+- `service/` : transactions (`readOnly` par défaut), autorisations métier, événements
+  (`AnnoncePubliee`, `MessageEnvoye`) et notifications ;
+- `web/` : un sous-paquetage par ressource (`annonce`, `lot`, `moi`, `messagerie`,
+  `utilisateur`, `jeton`, `reference`) et `support/` (validateurs HTTP, négociation,
+  erreurs). S'y ajoutent `securite/` et `config/`.
+
+Trois règles transverses : **aucune entité n'est sérialisée** (DTO `record` pour le
+JSON, classes de formulaire pour Thymeleaf) ; `open-in-view: false`, donc tout est
+chargé dans le service et la connexion est rendue au plus tôt ; **un seul contrôleur
+par ressource** sert ses représentations HTML et HAL.
+
+# Modèle de données
+
+```mermaid
+%% tikz: docs/rapport/diagrammes/donnees.tex | Modèle de données et cardinalités | 1
+erDiagram
+  UTILISATEUR ||--o{ ANNONCE : publie
+  UTILISATEUR ||--o{ LOT : constitue
+  LOT |o--o{ ANNONCE : regroupe
+  ANNONCE }o--o{ MOT_CLE : "0..10 mots-clés"
+  UTILISATEUR ||--o{ FAVORI : marque
+  ANNONCE ||--o{ FAVORI : "mise en favori"
+  UTILISATEUR ||--o{ RECHERCHE_SAUVEGARDEE : enregistre
+  RECHERCHE_SAUVEGARDEE |o--o{ NOTIFICATION : déclenche
+  UTILISATEUR ||--o{ NOTIFICATION : reçoit
+  ANNONCE |o--o{ CONVERSATION : "porte sur"
+  LOT |o--o{ CONVERSATION : "porte sur"
+  CONVERSATION ||--o{ MESSAGE : contient
+```
+
+| Entité | Contenu | Contraintes notables |
+|:---------------|:------------------------------------------|:------------------------------------------|
+| `Utilisateur` | pseudo, email, hash BCrypt, zone par défaut, `notificationsActivees`, `versionCompte` | pseudo et email uniques ; le hash n'est jamais exposé |
+| `Annonce` | titre, description, état, statut, mode de remise, zone (`@Embeddable`), dates, donneur, lot | 0 à 10 mots-clés ; index sur statut/date, zone, état, donneur |
+| `Lot` | titre, description, statut, donneur | toutes ses annonces ont le même donneur |
+| `MotCle` | libellé normalisé (minuscules, sans accent, `-`) | unique ; `MotCle.normaliser` utilisée partout |
+| `Favori` | clé composite (utilisateur, annonce), date d'ajout | la clé primaire rend le `PUT` idempotent |
+| `RechercheSauvegardee` | nom, `CritereRecherche` embarqué, `notificationsActivees` | unique par (propriétaire, nom) |
+| `Notification` | destinataire, type, annonce / recherche / conversation, lue | unique (destinataire, recherche, annonce) |
+| `Conversation` | annonce **ou** lot, initiateur, destinataire | `CHECK` : exactement un des deux ; unique par (sujet, initiateur) |
+| `Message` | conversation, auteur, contenu, date, lu | contenu de 1 à 2000 caractères |
+
+**Invariants métier**, tous testés :
+
+- **Cycle de vie d'une annonce** : seules les transitions `BROUILLON→PUBLIEE`,
+  `PUBLIEE→RESERVEE`, `RESERVEE→DONNEE|PUBLIEE` et `*→RETIREE` sont permises, sinon
+  `409` (`TransitionInterditeException`). La première publication fixe
+  `datePublication` et publie l'événement qui déclenche les notifications.
+- **Lot** : rattacher l'annonce d'un autre donneur donne `422`. Le statut du lot se
+  propage à ses annonces (un lot réservé réserve toutes ses annonces). Supprimer
+  un lot libère ses annonces.
+- **Conversation** : la contrainte d'unicité rend `POST /conversations` idempotent
+  (`303 See Other` vers la conversation existante).
+- **Notifications** : la contrainte d'unicité empêche tout doublon, même si la
+  tâche de rattrapage repasse sur une annonce déjà notifiée.
+- **Jetons** : `versionCompte` est incrémentée au changement de mot de passe, ce
+  qui révoque tous les jetons déjà émis sans aucune liste noire côté serveur.
+
+Chaque entité hérite d'`EntiteBase`, qui porte `@Version`. Cette version sert au
+verrouillage optimiste et à la dérivation des ETag (§4).
+
+**Migrations.** Le schéma vient exclusivement de Flyway (`ddl-auto: none` dans tous
+les profils) :
+
+- `V1__schema.sql` : tout le schéma en SQL portable (`GENERATED BY DEFAULT AS
+  IDENTITY`, `TIMESTAMP(6)`) avec contraintes et index nommés ;
+- `V2__donnees_reference.sql` : 33 mots-clés ;
+- `db/migration-dev/V900__…` : jeu de démonstration (4 utilisateurs, 28 annonces,
+  2 lots, recherches, conversation). Il n'est chargé qu'en profil `dev`.
+
+H2 tourne en `MODE=PostgreSQL` pour que le même SQL passe des deux côtés.
+`CorrespondanceSchemaTest` démarre Hibernate en `ddl-auto=validate` sur le schéma
+Flyway, ce qui détecte toute divergence entre le mapping et le SQL. L'index plein
+texte GIN de PostgreSQL est prévu, commenté dans `V1`.
+
+# Conception REST
+
+Une ressource a **une seule URL**, quelle que soit sa représentation. Les
+identifiants sont numériques et opaques ; les utilisateurs sont adressés par leur
+pseudo. Les erreurs sont en `application/problem+json`, ou en page HTML pour un
+navigateur.
+
+**Annonces**
+
+| URL | Méthode | Repr. | Rôle | Statuts |
+|:-----------------------------|:-------------|:-------------|:-----------------------|:-----------------|
+| `/annonces` | GET | HTML, HAL | recherche, filtres, pagination, tri | 200, 304, 400 |
+| `/annonces` | POST | HAL ← JSON / form | créer (brouillon ou publiée) | 201 + Location, 400, 401, 422 |
+| `/annonces/{id}` | GET | HTML, HAL | détail | 200, 304, 404 |
+| `/annonces/{id}` | PUT | HAL ← JSON | remplacer | 200, 400, 403, 404, 409, 412, 428 |
+| `/annonces/{id}` | PATCH | HAL ← merge-patch | modifier partiellement, dont le statut | 200, 403, 409, 412, 428 |
+| `/annonces/{id}` | DELETE | — | retirer | 204, 403, 404, 412, 428 |
+| `/annonces/{id}/mots-cles` | GET | HAL | mots-clés de l'annonce | 200, 304 |
+| `/annonces/{id}/mots-cles` | PUT | HAL | remplacer l'ensemble | 200, 403, 412, 422, 428 |
+| `/annonces/{id}/mots-cles/{libelle}` | PUT, DELETE | — | ajouter (idempotent) ou retirer | 204, 403 |
+| `/annonces/nouvelle`, `/annonces/{id}/editer` | GET | HTML | formulaires (affordances HTML) | 200, 401, 403 |
+
+Les paramètres de `GET /annonces` (`texte`, `codePostal`, `departement`, `etats`,
+`modeRemise`, `motsCles`, `uniquementEnLot`, `donneur`, `page`, `size` ≤ 100, `tri`)
+sont liés sur `CritereRecherche`, le même objet que celui qu'une recherche
+sauvegardée persiste. Seules les annonces `PUBLIEE` ou `RESERVEE` sont publiques.
+
+**Lots**
+
+| URL | Méthode | Repr. | Rôle | Statuts |
+|:-----------------------------|:-------------|:-------------|:-----------------------|:-----------------|
+| `/lots` | GET | HTML, HAL | lister (`?donneur=`) | 200, 304 |
+| `/lots` | POST | HAL ← JSON / form | créer | 201, 401, 422 |
+| `/lots/{id}` | GET | HTML, HAL | détail et annonces incluses | 200, 304, 404 |
+| `/lots/{id}` | PUT, PATCH | HAL | modifier | 200, 403, 412, 428 |
+| `/lots/{id}` | DELETE | — | supprimer (annonces libérées) | 204, 403, 412 |
+| `/lots/{id}/annonces` | GET | HAL | sous-collection | 200, 304 |
+| `/lots/{id}/annonces/{annonceId}` | PUT, DELETE | — | rattacher (idempotent), détacher | 204, 403, 422 |
+| `/lots/nouveau`, `/lots/{id}/editer` | GET | HTML | formulaires | 200 |
+
+**Espace personnel** (`/moi/**`, toujours `private`)
+
+| URL | Méthode | Repr. | Rôle | Statuts |
+|:-----------------------------|:-------------|:-------------|:-----------------------|:-----------------|
+| `/moi` | GET, PATCH | HTML, HAL | profil complet, préférences | 200, 304, 401, 412, 428 |
+| `/moi/favoris` | GET | HTML, HAL | favoris paginés | 200, 304 |
+| `/moi/favoris/{annonceId}` | GET, PUT, DELETE | HAL | présence, ajout idempotent, retrait | 200/404, 204 |
+| `/moi/recherches` | GET, POST | HTML, HAL | lister, sauvegarder | 200, 201, 409 |
+| `/moi/recherches/{id}` | GET, PUT, PATCH, DELETE | HTML, HAL | critères, notifications on/off | 200, 204, 412, 428 |
+| `/moi/recherches/{id}/resultats` | GET | — | exécuter la recherche | 303 → `/annonces?…` |
+| `/moi/notifications` | GET, DELETE | HTML, HAL | lister (`?lue=false`), vider | 200, 204 |
+| `/moi/notifications/{id}` | GET, PATCH, DELETE | HAL | détail, marquer lue, supprimer | 200, 204, 304, 412, 428 |
+
+`/moi` est un alias de l'utilisateur courant, avec un lien `canonical` vers
+`/utilisateurs/{pseudo}` : un client n'a pas besoin de connaître son pseudo.
+
+**Utilisateurs, jetons, messagerie et référentiels**
+
+| URL | Méthode | Repr. | Rôle | Statuts |
+|:-----------------------------|:-------------|:-------------|:-----------------------|:-----------------|
+| `/utilisateurs` | POST | HAL ← JSON / form | inscription | 201 + Location, 400, 409 |
+| `/utilisateurs/{pseudo}` | GET | HTML, HAL | profil public et annonces | 200, 304, 404 |
+| `/jetons` | POST | JSON ← JSON / form | authentification : jeton et cookie | 201, 401 |
+| `/jetons` | DELETE | — | déconnexion (cookie purgé) | 204 |
+| `/inscription`, `/connexion` | GET | HTML | formulaires | 200 |
+| `/conversations` | GET | HTML, HAL | mes conversations (`?annonce=`, `?lot=`) | 200, 401 |
+| `/conversations` | POST | HAL | ouvrir sur une annonce ou un lot | 201, 303, 403, 422 |
+| `/conversations/{id}` | GET | HTML, HAL | fil et messages | 200, 304, 403 |
+| `/conversations/{id}/messages` | GET, POST | HAL | lire, envoyer (notifie le destinataire) | 200, 201, 403, 422 |
+| `/` | GET | HTML, HAL | accueil, point d'entrée hypermédia | 200, 304 |
+| `/mots-cles`, `/zones` | GET | HAL | autocomplétion, zones utilisées | 200, 304 |
+| `/documentation/{rel}` | GET | HTML | documentation des relations (CURIE) | 200, 404 |
+| `/actuator/health/**` | GET | JSON | sondes du répartiteur | 200, 503 |
+
+Côté navigateur, les écritures passent par des formulaires `POST` portant un champ
+`_method` (PUT, PATCH, DELETE) et se terminent par un `303 See Other`
+(*Post/Redirect/Get*). Le message de confirmation voyage dans l'URL
+(`?message=annonce-creee`) plutôt que dans un attribut *flash*, qui exigerait une
+session.
+
+## Négociation de contenu
+
+Pourquoi une seule URL par ressource : le lien `self` d'une représentation HAL est
+aussi l'adresse de la page HTML. Les caches, les favoris du navigateur et les liens
+échangés désignent donc la ressource, pas un format. Il n'y a ni extension `.json`
+ni paramètre `?format=`.
+
+- Le choix se fait par l'en-tête `Accept` : chaque contrôleur déclare une méthode
+  `produces = text/html` et une méthode `produces = {hal+json, prs.hal-forms+json,
+  json}`. `application/json` est un alias de HAL : un client naïf reçoit du JSON
+  lisible et peut ignorer `_links`.
+- Sans préférence exprimée (`Accept: */*`), l'application répond en HTML, sauf si
+  la requête porte elle-même un corps JSON (un `curl` d'API reçoit alors du JSON)
+  et sauf sous `/actuator`.
+- Un type inacceptable donne `406` avec la liste des représentations disponibles.
+- Toutes les réponses négociées portent `Vary: Accept, Authorization, Cookie` (§4).
+
+## Hypermédia
+
+Le client ne connaît **qu'une URL**, `/`. Elle donne `annonces`, `lots`, `mots-cles`,
+`zones`, `inscription`, `jetons` et `recherche`, ce dernier en gabarit
+`/annonces{?texte,departement,…}`. Un appelant authentifié y trouve aussi `moi`,
+`mes-favoris`, `mes-recherches`, `mes-notifications` et `mes-conversations`.
+Chaque représentation déclare la CURIE `dons` → `/documentation/{rel}`, qui documente
+les relations en HTML. Toutes les URL sont construites par `linkTo(methodOn(…))`, ce
+qui les garde exactes derrière un reverse proxy.
+
+**Les liens et les affordances HAL-FORMS sont calculés selon les droits de
+l'appelant** (`AssembleurAnnonce`). Exemple réel, `GET /annonces/8` avec
+`Accept: application/prs.hal-forms+json` :
+
+| Appelant | Liens | `_templates` |
+|:----------------|:---------------------------------|:------------------------------------------------|
+| anonyme | `self`, `donneur`, `mots-cles`, `collection` | aucun |
+| autre utilisateur | + `favori`, `conversations` | `default` : ajout du favori (`PUT /moi/favoris/8`) ; `ouvrir` : `POST /conversations` |
+| donneur | + `favori`, `conversations` | `default` : `PUT /annonces/8` ; `modifierPartiellement` : `PATCH` ; `supprimer` : `DELETE` ; `ajouter` : favori |
+
+Représentation reçue par le donneur, abrégée :
+
+```json
+{
+  "id": 8, "titre": "Machine à coudre", "etat": "TRES_BON_ETAT",
+  "etatLibelle": "Très bon état", "statut": "PUBLIEE",
+  "zone": { "codePostal": "03200", "ville": "Vichy", "departement": "03" },
+  "motsCles": ["loisirs-creatifs"], "donneurPseudo": "marie", "enFavori": false,
+  "_links": {
+    "self":          { "href": "http://localhost:8080/annonces/8" },
+    "donneur":       { "href": "http://localhost:8080/utilisateurs/marie" },
+    "favori":        { "href": "http://localhost:8080/moi/favoris/8" },
+    "conversations": { "href": "http://localhost:8080/conversations?annonce=8" },
+    "curies": [{ "name": "dons", "href": "http://localhost:8080/documentation/{rel}",
+                 "templated": true }]
+  },
+  "_templates": {
+    "default": { "method": "PUT", "contentType": "application/json",
+      "properties": [
+        { "name": "titre", "required": true, "minLength": 5, "maxLength": 120 },
+        { "name": "etat", "required": true,
+          "options": { "inline": ["NEUF", "TRES_BON_ETAT", "BON_ETAT", "USAGE", "A_REPARER"] } },
+        "…" ] },
+    "modifierPartiellement": { "method": "PATCH", "contentType": "application/merge-patch+json" },
+    "supprimer": { "method": "DELETE" }
+  }
+}
+```
+
+Points à noter :
+
+- Les contraintes des propriétés (`required`, `minLength`, `options`) sont déduites
+  des annotations Bean Validation du DTO d'entrée. La validation côté client ne
+  peut donc pas diverger de celle du serveur.
+- Le premier gabarit s'appelle `default`, comme l'exige la spécification HAL-FORMS.
+- `enFavori` n'apparaît que pour un appelant authentifié.
+- Pour un anonyme, `_templates` est absent : rien n'indique qu'une écriture est
+  possible, et rien n'est à cacher.
+
+`HypermediaTest` joue un client qui part de `/`, suit uniquement les relations et
+les gabarits, et réalise un parcours complet sans aucune URL écrite en dur.
+
+## Erreurs normalisées (RFC 9457)
+
+`GestionnaireErreurs` traduit chaque exception en `ProblemDetail`
+(`application/problem+json`, `no-store`). Chacun porte `type` (une page de
+`/documentation/erreurs/…`), `title`, `detail` en français, `instance` et, au
+besoin, des champs propres (`erreurs[]` pour la validation, `depuis`/`vers` pour
+une transition) :
+
+| Situation | Statut | `type` |
+|:-------------------------------------------|:------|:-----------------------------|
+| ressource absente ou non consultable | 404 | `introuvable` |
+| données invalides (liste champ / message) | 400 | `validation` |
+| règle métier (lot d'un autre donneur…) | 422 | `regle-metier` |
+| transition de statut interdite | 409 | `transition-interdite` |
+| conflit au *flush* (`@Version`) | 409 | `conflit-concurrent` |
+| `If-Match` absent / périmé | 428 / 412 | `precondition-requise` / `precondition-echouee` |
+| pseudo, email ou nom déjà pris | 409 | `doublon` |
+| non authentifié / non autorisé | 401 / 403 | `authentification-requise` / `acces-refuse` |
+| représentation indisponible | 406 | `representation-indisponible` |
+
+Un navigateur reçoit le même diagnostic sous forme de page HTML
+(`GestionnaireErreursHtml`) : une seule logique, deux représentations. Un `401` HTML
+devient un `303` vers `/connexion`. Un `401` d'API porte `WWW-Authenticate: Bearer`,
+jamais `Basic`, pour que le navigateur n'ouvre pas sa boîte de dialogue.
+
+# Requêtes conditionnelles, cache et concurrence
+
+**ETag fort d'une ressource.** Il est construit à partir de `@Version`, incrémentée
+par Hibernate à chaque écriture : `"annonce-8-0-hal-forms-p"` = type, id, version,
+variante, perspective.
+
+- La **variante** (`html`, `hal`, `hal-forms`) est incluse parce que deux
+  représentations d'une même URL n'ont pas les mêmes octets.
+- La **perspective** l'est parce que les liens et les gabarits dépendent de
+  l'appelant : `-p` pour le propriétaire, `-u{id}` pour un autre utilisateur, `f`
+  si l'annonce est dans ses favoris.
+- Les ressources composites (lot avec ses annonces, conversation avec ses messages)
+  ajoutent une empreinte des couples `id:version` des enfants. Rattacher une annonce
+  modifie l'annonce, côté propriétaire de la relation, et non le lot.
+
+`Last-Modified` est la date de modification **tronquée à la seconde**, la précision
+d'une date HTTP ; sans cela, `If-Modified-Since` ne concorderait jamais.
+`Conditionnel` lit d'abord une projection (`id`, `version`, `dateModification`) puis
+appelle `checkNotModified` : un **`304` est rendu sans charger l'entité** ni ses
+associations.
+
+**ETag faible d'une collection.** C'est `W/` + l'empreinte MD5 des couples
+`id:version` de la page, du nombre total d'éléments, du type de média et des filtres
+normalisés. Il est faible parce qu'il atteste une équivalence de contenu, pas une
+identité octet par octet. C'est suffisant pour `If-None-Match` (comparaison faible),
+et une collection n'est jamais la cible d'un `If-Match`.
+
+| Politique | `Cache-Control` | Appliquée à |
+|:----------------|:---------------------------------|:---------------------------------------------|
+| `PUBLIC_COURT` | `public, max-age=30, must-revalidate` | annonces, lots, profils, `/` lus par un anonyme |
+| `PRIVE` | `private, no-cache, must-revalidate` | `/moi/**`, `/conversations/**`, toute lecture authentifiée |
+| `PUBLIC_LONG` | `public, max-age=3600` | `/mots-cles`, `/zones` |
+| `PUBLIC_TRES_LONG` | `public, max-age=86400, immutable` | `/documentation/**` |
+| statique | `public, max-age=31536000` | `/css/**`, URL versionnées par empreinte |
+| `AUCUN` | `no-store` | `/jetons`, `/actuator/**`, erreurs |
+
+Une lecture authentifiée d'une ressource publique est `private`. Sa représentation
+contient des affordances et `enFavori` : elle ne doit jamais entrer dans un cache
+partagé. `FiltreVary` ajoute `Vary: Accept, Authorization, Cookie` à toute réponse
+négociée. Sans cet en-tête, un cache servirait du HTML à un client JSON, ou la page
+d'un utilisateur à un autre.
+
+**Écritures conditionnelles.** `PUT`, `PATCH` et `DELETE` sur une ressource unique
+exigent `If-Match` :
+
+1. en-tête absent → **`428 Precondition Required`**, avec un `detail` qui explique
+   comment obtenir l'ETag ;
+2. version périmée → **`412 Precondition Failed`**. La version attendue est comparée
+   dans la transaction du service, sur l'entité chargée (`VersionAttendue`) ;
+3. deux écritures concurrentes qui ont passé l'étape 2 avec la même version : la
+   seconde échoue au *flush* sur `@Version` → **`409 Conflict`**.
+   `EcrituresConditionnellesTest` reproduit ce cas de façon déterministe avec deux
+   transactions entrelacées.
+
+Les formulaires HTML embarquent l'ETag dans un champ caché `_etag`, que
+`FiltreIfMatchFormulaire` recopie dans `If-Match` : **le navigateur bénéficie de la
+même protection contre la mise à jour perdue que l'API, sans état serveur**. Les
+horodatages techniques (`derniereVerification` d'une recherche, `dernierMessageLe`
+d'une conversation) sont exclus du verrouillage optimiste
+(`@OptimisticLock(excluded = true)`). Sans cette exclusion, la tâche de notification
+rendrait périmé l'ETag que l'utilisateur vient de lire.
+
+**Pourquoi pas `ShallowEtagHeaderFilter`.** Ce filtre met toute la réponse en
+mémoire et calcule l'ETag *après* l'avoir produite. Les requêtes en base, le rendu
+Thymeleaf et la sérialisation ont déjà eu lieu ; seule la bande passante est
+économisée. Il ne sait pas non plus traiter `If-Match`, puisque l'ETag dépend de
+toute la représentation. Les ETag explicites dérivés de `@Version` permettent au
+contraire de répondre `304` après une seule requête légère, et servent aussi de
+jeton de concurrence pour les écritures.
+
+# Passage à l'échelle et déploiement
+
+| Exigence | Décision | Preuve |
+|:----------------|:-----------------------------------------------|:-------------------------|
+| Aucun état serveur | `STATELESS`, `NullRequestCache`, pas de *flash*, jeton signé, CSRF par cookie | `AbsenceEtatSessionTest` |
+| Aucun état disque | pas de téléversement (photos écartées, §8), journaux sur `stdout` | — |
+| Reverse proxy | `forward-headers-strategy: framework`, liens par `linkTo`, `context-path` et port configurables | `ReverseProxyTest` |
+| Cache en amont | §4 : `304`, `public`/`private`, `Vary` ; aucun cache local à invalider | `EnTetesCacheTest` |
+| Base de données | pool dimensionné par `BDD_POOL`, `open-in-view: false`, aucun verrou pessimiste | `EcrituresConditionnellesTest` |
+| Réponses bornées | pagination obligatoire, `max-page-size: 100` | `PaginationTest` |
+| Exploitation | sondes `liveness`/`readiness`, arrêt `graceful`, compression, horloge UTC | `ProfilProductionTest` |
+| Secrets | tout par variables d'environnement ; démarrage refusé en `prod` avec la clé de développement | `ProprietesApplicationTest` |
+
+```mermaid
+%% tikz: docs/rapport/diagrammes/deploiement.tex | Déploiement : deux instances sans affinité derrière nginx | 0.56
+flowchart TB
+  C["Navigateur / client d'API (jeton : cookie ou Bearer)"] --> N["nginx : https://exemple.fr/dons/, X-Forwarded-*, proxy_cache"]
+  N -- "round-robin, aucune affinité" --> I1["instance 1 (sans état)"]
+  N --> I2["instance 2 (sans état) + rattrapage des notifications"]
+  I1 --> PG[("PostgreSQL : schéma Flyway, verrou optimiste")]
+  I2 --> PG
+```
+
+Un jeton émis par une instance est vérifié par l'autre : elles partagent la base et
+`CLE_SECRETE`, rien d'autre. **Aucune affinité de session n'est requise.** Extrait
+commenté de `deploiement/nginx.conf` :
+
+```nginx
+upstream plateforme {                # ni ip_hash ni cookie « sticky »
+    server instance-1:8080 max_fails=3 fail_timeout=10s;
+    server instance-2:8080 max_fails=3 fail_timeout=10s;
+}
+location /dons/ {
+    proxy_pass http://plateforme/;   # le préfixe /dons est retiré…
+    proxy_set_header X-Forwarded-Prefix /dons;        # …et réintroduit par l'application
+    proxy_set_header X-Forwarded-Host   $http_host;   # hôte public : liens et Location justes
+    proxy_set_header X-Forwarded-Proto  $scheme;      # https derrière le terminateur TLS
+    proxy_cache dons;
+    proxy_cache_revalidate on;       # entrée expirée → GET conditionnel → 304 sans corps
+    proxy_cache_bypass $http_authorization $cookie_jeton;  # jamais de réponse personnalisée
+    proxy_no_cache     $http_authorization $cookie_jeton;  # dans le cache partagé
+    proxy_next_upstream error timeout http_502 http_503;   # requêtes idempotentes rejouées
+}
+```
+
+`docker-compose.prod.yml` assemble PostgreSQL, deux instances du même jar en profil
+`prod` et nginx. Flyway applique les migrations une seule fois, sous le verrou de la
+base. La tâche de rattrapage des notifications n'est activée que sur une instance
+(`APP_NOTIFICATIONS_RATTRAPAGE_ACTIF`). Si elle tournait sur les deux, la contrainte
+d'unicité des notifications empêcherait tout doublon.
+
+# Démarche suivie
+
+**Travail en binôme.** *<À COMPLÉTER : répartition du travail entre les deux membres.>*
+
+**Déroulé incrémental.** Le projet suit les 18 étapes du plan de conception, une
+étape par commit au format *conventional commits* : squelette, domaine et
+migrations, dépôts, sécurité, annonces HAL, requêtes conditionnelles, HTML, lots,
+favoris, recherches, notifications, messagerie, erreurs, hypermédia, tests
+fonctionnels, exploitation, documentation, rapport. Chaque commit a été précédé
+d'un `./mvnw verify` vert. Les tests sont écrits avec le code de chaque étape. Le
+dernier commit de code corrige un défaut trouvé en rédigeant ce rapport (`detail`
+du `428`) et ajoute le test qui l'aurait détecté.
+
+**Difficultés et arbitrages.**
+
+- **Photos abandonnées.** Un stockage local de fichiers aurait cassé l'absence
+  d'état et la répartition de charge ; la conception de remplacement est en §8.
+- **ETag par appelant.** Le donneur et un tiers recevaient le même ETag pour des
+  représentations différentes (gabarits, `enFavori`), d'où des `304` erronés. La
+  perspective entre désormais dans l'ETag.
+- **Côté inverse d'une relation.** Rattacher une annonce à un lot ne change pas
+  `@Version` du lot : l'ETag d'un lot est donc composite.
+- **HAL-FORMS.** Les `record` étaient décrits `readOnly` et `@Size` produisait un
+  champ `range`. Les DTO d'entrée sont devenus des classes avec *setters*, et les
+  chaînes utilisent `@Length`.
+- **Tests et sessions.** `csrf()` de spring-security-test remplace le dépôt CSRF par
+  un dépôt en session, ce qui aurait masqué toute dépendance à la session. Un
+  utilitaire `Csrf` envoie à la place le cookie et le paramètre, comme un vrai
+  navigateur.
+- **`GET` sûr.** Consulter une conversation ne marque pas ses messages comme lus :
+  c'est fait par la réponse (`POST`) ou par un `PATCH` explicite.
+- **Version de Spring Boot.** start.spring.io proposait Spring Boot 4 alors que le
+  sujet impose la branche 3. Le `pom.xml` a été écrit à la main sur la 3.5.16.
+
+# Tests
+
+| Niveau | Outils | Classes | Tests |
+|:--------------------------------------|:-----------------------------------|------:|------:|
+| unitaires (`unitaire/`) | JUnit 5, Mockito, sans Spring | 10 | 142 |
+| dépôts (`depot/`) | `@DataJpaTest`, H2 + Flyway | 6 | 35 |
+| tranches web (`web/`) | `@WebMvcTest`, `@MockitoBean` | 4 | 51 |
+| fonctionnels (`fonctionnel/`) | `@SpringBootTest`, MockMvc, profil `test` | 25 | 185 |
+| **total** (`./mvnw verify`) | | **45** | **413** |
+
+Traçabilité condensée :
+
+| Exigence du sujet | Preuve |
+|:------------------------------------------------|:------------------------------------------------|
+| annonce complète, recherche et filtrage | `SpecificationsAnnonceTest` (un test par critère), `ParcoursCompletTest` |
+| recherche sauvegardée, notification désactivable | `ServiceNotificationTest`, `AutorisationsTest`, `ParcoursCompletTest` |
+| favoris, lots, messagerie | `DepotFavoriTest`, `ServiceLotTest`, `LotTest`, `ParcoursCompletTest` |
+| requêtes conditionnelles | `RequetesConditionnellesTest`, `EcrituresConditionnellesTest` |
+| en-têtes de cache | `EnTetesCacheTest` |
+| répartition de charge, reverse proxy | `AbsenceEtatSessionTest`, `ReverseProxyTest` |
+| HTML serveur, clients variés, hypermédia | `ControleurAnnonceHtmlTest`, `NegociationContenuTest`, `HypermediaTest` |
+| BDD embarquée, profil production | `JeuDeDonneesDevTest`, `CorrespondanceSchemaTest`, `ProfilProductionTest` |
+
+**Couverture** (JaCoCo, rapport dans `target/site/jacoco`) : 93,3 % des lignes et
+76,8 % des branches. `./mvnw verify` échoue si un paquetage `service*` ou `web*`
+descend sous 80 % des lignes ; le plus bas est `web.lot`, à 82,8 %.
+
+# Limites et évolutions
+
+- **Photos des annonces** : ressource `/annonces/{id}/photos`, octets confiés à un
+  stockage objet (type S3) via des URL pré-signées, métadonnées seules en base.
+  Les instances restent sans état.
+- **Courriels** : l'interface `ExpediteurNotification` est en place ; l'implémentation
+  actuelle se contente de journaliser.
+- **Temps réel** : flux SSE sur `/moi/notifications/flux`.
+- **Modération** : signalement, modération, évaluation des donneurs.
+- **Recherche plein texte** : index GIN `to_tsvector` sous PostgreSQL (déjà rédigé,
+  commenté dans `V1`) à la place des `LIKE`.
+- **Rattrapage multi-instance** : verrou distribué (ShedLock) au lieu d'une seule
+  instance désignée.
+- **Changement de mot de passe** : il n'est pas encore exposé. Le mécanisme de
+  révocation des jetons (`versionCompte`) est prêt et testé.
+- **Validation de la pile de production** : le profil `prod` est testé avec H2 en
+  mode PostgreSQL, et `docker-compose.prod.yml` a été validé
+  (`docker compose config`). L'exécution complète avec PostgreSQL et nginx reste à
+  mener sur une machine disposant de Docker.

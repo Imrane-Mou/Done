@@ -249,4 +249,13 @@ src/main/resources/
 ```
 
 La conception détaillée (schéma d'URL, représentations, codes de statut, cache,
-passage à l'échelle) est décrite dans le rapport (`RAPPORT.pdf`).
+passage à l'échelle) est décrite dans le rapport (`RAPPORT.pdf`, source `RAPPORT.md`).
+Ses schémas sont écrits en Mermaid (affichés par GitLab) et remplacés par leur
+version TikZ (`docs/rapport/`) lors de la production du PDF :
+
+```bash
+pandoc RAPPORT.md -o RAPPORT.pdf --toc --number-sections \
+       -V geometry:margin=2.2cm -V lang=fr --pdf-engine=xelatex \
+       -H docs/rapport/en-tete.tex -B docs/rapport/page-de-garde.tex \
+       --lua-filter docs/rapport/filtre-pdf.lua
+```

@@ -1,0 +1,27 @@
+% Architecture en couches et chemin d'une requête
+\begin{tikzpicture}[
+    font=\small,
+    couche/.style={draw, rounded corners=2pt, minimum width=11.5cm, minimum height=0.95cm, align=center, fill=#1},
+    couche/.default=white,
+    fleche/.style={-{Stealth[length=2mm]}, thick}]
+  \node[couche=gray!8] (clients) at (0,0)
+    {\textbf{Clients} — navigateur (HTML) · SPA, mobile, CLI (HAL, HAL-FORMS, JSON)};
+  \node[couche=gray!8, below=0.45cm of clients] (proxy)
+    {\textbf{Reverse proxy} (nginx) — TLS, X-Forwarded-*, répartition sans affinité, cache partagé};
+  \node[couche=blue!6, below=0.45cm of proxy] (filtres)
+    {\textbf{Filtres} — ForwardedHeaderFilter · FiltreVary · FiltreIfMatchFormulaire · \_method\\
+     \textbf{Sécurité sans état} — FiltreJeton (Bearer / cookie), CSRF par cookie, point d'entrée négocié};
+  \node[couche=green!7, below=0.45cm of filtres] (web)
+    {\textbf{web/} — un contrôleur par ressource (HTML + HAL), assembleurs HAL/HAL-FORMS,\\
+     Conditionnel (ETag, 304, If-Match), GestionnaireErreurs (RFC 9457), vues Thymeleaf};
+  \node[couche=green!7, below=0.45cm of web] (service)
+    {\textbf{service/} — règles métier, autorisations, transactions, événements, notifications};
+  \node[couche=green!7, below=0.45cm of service] (depot)
+    {\textbf{depot/} — Spring Data JPA · \texttt{SpecificationsAnnonce} (unique implémentation du filtrage)};
+  \node[couche=green!7, below=0.45cm of depot] (domaine)
+    {\textbf{domaine/} — entités, énumérations, invariants (cycle de vie, lot, conversation)};
+  \node[couche=orange!10, below=0.45cm of domaine] (bdd)
+    {\textbf{Base} — H2 en mémoire (dev, tests) · PostgreSQL (prod) — schéma Flyway identique};
+  \foreach \a/\b in {clients/proxy, proxy/filtres, filtres/web, web/service, service/depot, depot/domaine, domaine/bdd}
+    \draw[fleche] (\a.south) -- (\b.north);
+\end{tikzpicture}
