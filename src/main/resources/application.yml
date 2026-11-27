@@ -1,0 +1,37 @@
+# Configuration commune à tous les profils (dev, test, prod).
+spring:
+  application.name: plateforme-dons
+  jpa:
+    # Aucune session JPA ouverte pendant le rendu de la vue : connexions rendues au plus tôt.
+    open-in-view: false
+    # Le schéma provient exclusivement de Flyway, dans tous les profils.
+    hibernate.ddl-auto: none
+    properties.hibernate.jdbc.time_zone: UTC
+  mvc.hiddenmethod.filter.enabled: true
+  data.web.pageable:
+    default-page-size: 20
+    max-page-size: 100
+  web.resources.chain.strategy.content.enabled: true
+  threads.virtual.enabled: true
+
+server:
+  port: ${PORT:8080}
+  servlet.context-path: ${CONTEXTE:}
+  forward-headers-strategy: framework
+  shutdown: graceful
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,application/json,application/hal+json,application/prs.hal-forms+json
+
+management:
+  endpoints.web.exposure.include: health,info
+  endpoint.health.probes.enabled: true
+
+app:
+  securite:
+    cle-secrete: ${CLE_SECRETE:cle-de-developpement-a-ne-jamais-utiliser-en-production}
+    duree-jeton: PT1H
+  notifications:
+    rattrapage:
+      actif: false
+      periode: PT5M
