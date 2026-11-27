@@ -143,6 +143,20 @@ class MessagerieTest extends TestFonctionnelSansTransaction {
     }
 
     @Test
+    void conversationSurSaPropreAnnonce_ouSansSujet_422() throws Exception {
+        mvc.perform(post("/conversations").header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"annonceId\":" + annonceId + "}"))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(post("/conversations").header(HttpHeaders.AUTHORIZATION, bearer("lucie"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"annonceId\":" + annonceId + ",\"lotId\":" + lotId + "}"))
+                .andExpect(status().isUnprocessableEntity());
+        mvc.perform(post("/conversations").header(HttpHeaders.AUTHORIZATION, bearer("lucie"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
     void conversationSurUnLot_etFiltres() throws Exception {
         ouvrir("lucie", "{\"annonceId\":" + annonceId + "}", 201);
         String url = ouvrir("lucie", "{\"lotId\":" + lotId + "}", 201);

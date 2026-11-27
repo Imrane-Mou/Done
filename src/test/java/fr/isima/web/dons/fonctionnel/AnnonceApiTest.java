@@ -103,6 +103,16 @@ class AnnonceApiTest extends TestFonctionnelBase {
     }
 
     @Test
+    void modifierPartiellement_transitionInterdite_409() throws Exception {
+        String url = creerVelo();
+        mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("marie")).header(HttpHeaders.IF_MATCH, "*")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"statut\":\"DONNEE\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.depuis").value("PUBLIEE"))
+                .andExpect(jsonPath("$.vers").value("DONNEE"));
+    }
+
+    @Test
     void ecritures_nonProprietaire_403() throws Exception {
         String url = creerVelo();
 

@@ -77,6 +77,24 @@ class LotTest extends TestFonctionnelBase {
     }
 
     @Test
+    void creer_avecLAnnonceDUnAutreDonneur_422SansEffet() throws Exception {
+        mvc.perform(post("/lots").header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .contentType(MediaType.APPLICATION_JSON).accept(HAL)
+                        .content("{\"titre\":\"Lot mélangé\",\"annonces\":[" + perceuseDePaul.getId() + "]}"))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.type").value("http://localhost/documentation/erreurs/regle-metier"))
+                .andExpect(jsonPath("$.detail").value("Une annonce ne peut être rattachée qu'à un lot de son propre donneur"));
+        assertThat(depotAnnonce.findById(perceuseDePaul.getId()).orElseThrow().getLot()).isNull();
+    }
+
+    @Test
+    void rattacher_annonceDUnAutreDonneur_422() throws Exception {
+        String url = creerLot();
+        mvc.perform(put(url + "/annonces/" + perceuseDePaul.getId()).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                .andExpect(status().isUnprocessableEntity());
+    }
+
+    @Test
     void sousCollection_rattacherDetacher_idempotentsEtEtagDuLotMisAJour() throws Exception {
         String url = creerLot();
         String etagAvant = mvc.perform(get(url).accept(HAL)).andReturn().getResponse().getHeader(HttpHeaders.ETAG);

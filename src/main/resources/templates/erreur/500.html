@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Erreur interne — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <p class="carte-meta" th:text="|Erreur ${statut}|">Erreur 500</p>
+    <h1>Erreur interne</h1>
+    <p>Une erreur inattendue est survenue. Réessayez dans quelques instants.</p>
+    <p class="erreurs" th:if="${probleme.detail != null}" th:text="${probleme.detail}">Détail</p>
+    <p><a class="bouton" th:href="@{/}">Retour à l'accueil</a></p>
+</div>
+</body>
+</html>

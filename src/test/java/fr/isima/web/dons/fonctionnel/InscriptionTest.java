@@ -50,7 +50,9 @@ class InscriptionTest extends TestFonctionnelBase {
         fabrique.utilisateur("marie");
         mvc.perform(post("/utilisateurs").contentType(MediaType.APPLICATION_JSON)
                         .content(inscription("marie", "autre@exemple.fr")))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type").value("http://localhost/documentation/erreurs/doublon"))
+                .andExpect(jsonPath("$.champ").value("pseudo"));
     }
 
     @Test
