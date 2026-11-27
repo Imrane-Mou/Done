@@ -8,6 +8,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import org.hibernate.annotations.OptimisticLock;
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
@@ -46,6 +47,11 @@ public class Conversation extends EntiteBase {
     @Column(name = "date_creation", nullable = false, updatable = false)
     private Instant dateCreation;
 
+    /**
+     * Date du dernier message (tri des conversations). Exclue du verrouillage
+     * optimiste : deux participants qui écrivent en même temps ne sont pas en conflit.
+     */
+    @OptimisticLock(excluded = true)
     @Column(name = "dernier_message_le", nullable = false)
     private Instant dernierMessageLe;
 

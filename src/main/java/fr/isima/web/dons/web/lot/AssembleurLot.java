@@ -5,6 +5,7 @@ import fr.isima.web.dons.domaine.Lot;
 import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.web.annonce.AnnonceDto;
 import fr.isima.web.dons.web.annonce.AssembleurAnnonce;
+import fr.isima.web.dons.web.messagerie.ControleurConversation;
 import fr.isima.web.dons.web.utilisateur.ControleurUtilisateur;
 import org.springframework.hateoas.EntityModel;
 import org.springframework.hateoas.IanaLinkRelations;
@@ -15,6 +16,7 @@ import org.springframework.hateoas.mediatype.hal.HalModelBuilder;
 import org.springframework.hateoas.server.RepresentationModelAssembler;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
@@ -65,10 +67,16 @@ public class AssembleurLot implements RepresentationModelAssembler<Lot, EntityMo
                     .andAffordance(afford(methodOn(ControleurLot.class).modifierPartiellement(id, null, null, null)))
                     .andAffordance(afford(methodOn(ControleurLot.class).supprimer(id, null, null)));
         }
-        return List.of(self,
+        List<Link> liens = new ArrayList<>(List.of(self,
                 linkTo(methodOn(ControleurLot.class).annoncesHal(id, null, null)).withRel(ANNONCES),
                 linkTo(methodOn(ControleurUtilisateur.class).detailHal(lot.getDonneur().getPseudo(), null))
                         .withRel("donneur"),
-                linkTo(ControleurLot.class).withRel(IanaLinkRelations.COLLECTION));
+                linkTo(ControleurLot.class).withRel(IanaLinkRelations.COLLECTION)));
+        if (appelantId != null) {
+            Link conversations = ControleurConversation.lienConversationsLot(id);
+            liens.add(lot.estConstituePar(appelantId) ? conversations
+                    : conversations.andAffordance(afford(methodOn(ControleurConversation.class).ouvrir(null, null))));
+        }
+        return liens;
     }
 }

@@ -58,6 +58,10 @@ class ServiceNotificationTest {
     private DepotAnnonce depotAnnonce;
     @Mock
     private ExpediteurNotification expediteur;
+    @Mock
+    private fr.isima.web.dons.depot.DepotConversation depotConversation;
+    @Mock
+    private fr.isima.web.dons.depot.DepotUtilisateur depotUtilisateur;
 
     private ServiceNotification service;
     private Utilisateur marie;
@@ -66,8 +70,8 @@ class ServiceNotificationTest {
 
     @BeforeEach
     void preparer() {
-        service = new ServiceNotification(depot, depotRecherche, depotAnnonce, expediteur,
-                Clock.fixed(MAINTENANT, ZoneOffset.UTC));
+        service = new ServiceNotification(depot, depotRecherche, depotAnnonce, depotConversation, depotUtilisateur,
+                expediteur, Clock.fixed(MAINTENANT, ZoneOffset.UTC));
         marie = avecId(new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie"), 1L);
         lucie = avecId(new Utilisateur("lucie", "lucie@exemple.fr", "hash", "Lucie"), 2L);
         annonce = avecId(new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer", Etat.A_REPARER,

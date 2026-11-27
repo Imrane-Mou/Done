@@ -239,6 +239,7 @@ public class ControleurLot {
                 .addAttribute("annonces", lot.getAnnonces().stream().sorted(Comparator.comparing(Annonce::getId))
                         .filter(a -> a.estConsultablePar(appelant)).map(a -> AnnonceDto.de(a, null)).toList())
                 .addAttribute("estDonneur", estDonneur)
+                .addAttribute("connecte", appelant != null)
                 .addAttribute("etag", etag)
                 .addAttribute("transitions", estDonneur ? transitionsProposees(lot.getStatut()) : List.of())
                 .addAttribute("rattachables", rattachables.stream().map(a -> AnnonceDto.de(a, null)).toList());

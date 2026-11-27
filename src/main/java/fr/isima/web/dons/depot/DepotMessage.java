@@ -9,12 +9,24 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.util.Collection;
+import java.util.List;
+
 public interface DepotMessage extends JpaRepository<Message, Long> {
 
     @EntityGraph(attributePaths = "auteur")
     Page<Message> findByConversationId(Long conversationId, Pageable pageable);
 
     long countByConversationId(Long conversationId);
+
+    /** Pour chaque conversation : [id, nombre de messages reçus non lus par le lecteur]. */
+    @Query("""
+            select m.conversation.id, count(m) from Message m
+            where m.conversation.id in :conversationIds and m.auteur.id <> :lecteurId and m.lu = false
+            group by m.conversation.id
+            """)
+    List<Object[]> compterNonLus(@Param("conversationIds") Collection<Long> conversationIds,
+                                 @Param("lecteurId") Long lecteurId);
 
     /** Marque lus les messages reçus (écrits par l'autre participant). */
     @Modifying(flushAutomatically = true, clearAutomatically = true)

@@ -159,3 +159,8 @@ form.favori { margin-block: var(--espace); }
 
 .non-lue { border-left: 4px solid var(--accent); }
 .lue { opacity: .85; }
+
+.fil-messages { list-style: none; padding: 0; display: grid; gap: .75rem; }
+.fil-messages li { background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--rayon); padding: .6rem .9rem; max-width: 85%; }
+.fil-messages .de-moi { justify-self: end; background: var(--succes-fond); }
+.contenu-message { white-space: pre-line; margin: .25rem 0 0; }

@@ -8,6 +8,7 @@ import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.service.VersionAttendue;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
 import fr.isima.web.dons.web.lot.ControleurLot;
+import fr.isima.web.dons.web.messagerie.ControleurConversation;
 import fr.isima.web.dons.web.support.Conditionnel;
 import fr.isima.web.dons.web.support.Redirections;
 import fr.isima.web.dons.web.support.TypesMedias;
@@ -147,6 +148,7 @@ public class ControleurMoi {
                         .build().toUriString(), "mes-lots"),
                 linkTo(ControleurFavori.class).withRel("mes-favoris"),
                 linkTo(ControleurRechercheSauvegardee.class).withRel("mes-recherches"),
-                linkTo(ControleurNotification.class).withRel("mes-notifications"));
+                linkTo(ControleurNotification.class).withRel("mes-notifications"),
+                linkTo(ControleurConversation.class).withRel("mes-conversations"));
     }
 }

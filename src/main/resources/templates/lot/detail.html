@@ -17,6 +17,11 @@
     </dl>
     <div class="description" th:if="${lot.description != null}" th:text="${lot.description}">Description</div>
 
+    <form th:if="${connecte and !estDonneur}" th:action="@{/conversations}" method="post">
+        <input type="hidden" name="lotId" th:value="${lot.id}">
+        <button type="submit" class="bouton">✉ Contacter le donneur pour tout le lot</button>
+    </form>
+
     <section aria-labelledby="titre-objets">
         <h2 id="titre-objets">Objets du lot</h2>
         <p class="vide" th:if="${annonces.isEmpty()}">Ce lot ne contient encore aucun objet.</p>

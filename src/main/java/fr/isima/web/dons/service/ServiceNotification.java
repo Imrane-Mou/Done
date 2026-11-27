@@ -1,12 +1,17 @@
 package fr.isima.web.dons.service;
 
 import fr.isima.web.dons.depot.DepotAnnonce;
+import fr.isima.web.dons.depot.DepotConversation;
+import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.depot.DepotNotification;
 import fr.isima.web.dons.depot.DepotRechercheSauvegardee;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Conversation;
 import fr.isima.web.dons.domaine.Notification;
 import fr.isima.web.dons.domaine.RechercheSauvegardee;
+import fr.isima.web.dons.domaine.Utilisateur;
 import fr.isima.web.dons.service.evenement.AnnoncePubliee;
+import fr.isima.web.dons.service.evenement.MessageEnvoye;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
@@ -26,7 +31,8 @@ import static fr.isima.web.dons.depot.SpecificationsAnnonce.correspondA;
 import static fr.isima.web.dons.depot.SpecificationsAnnonce.publieesApres;
 
 /**
- * Notification des nouvelles annonces correspondant aux recherches sauvegardées.
+ * Notification des nouvelles annonces correspondant aux recherches sauvegardées
+ * et des messages reçus.
  * <p>
  * La correspondance est évaluée par <b>la même {@code Specification}</b> que la
  * recherche interactive ({@code correspondA(criteres).and(aPourId(id))}) : une
@@ -42,14 +48,19 @@ public class ServiceNotification {
     private final DepotNotification depot;
     private final DepotRechercheSauvegardee depotRecherche;
     private final DepotAnnonce depotAnnonce;
+    private final DepotConversation depotConversation;
+    private final DepotUtilisateur depotUtilisateur;
     private final ExpediteurNotification expediteur;
     private final Clock horloge;
 
     public ServiceNotification(DepotNotification depot, DepotRechercheSauvegardee depotRecherche,
-                               DepotAnnonce depotAnnonce, ExpediteurNotification expediteur, Clock horloge) {
+                               DepotAnnonce depotAnnonce, DepotConversation depotConversation,
+                               DepotUtilisateur depotUtilisateur, ExpediteurNotification expediteur, Clock horloge) {
         this.depot = depot;
         this.depotRecherche = depotRecherche;
         this.depotAnnonce = depotAnnonce;
+        this.depotConversation = depotConversation;
+        this.depotUtilisateur = depotUtilisateur;
         this.expediteur = expediteur;
         this.horloge = horloge;
     }
@@ -69,6 +80,32 @@ public class ServiceNotification {
         } catch (RuntimeException e) {
             JOURNAL.error("Échec de la notification de l'annonce {}", evenement.annonceId(), e);
         }
+    }
+
+    /**
+     * Un message a été envoyé : le destinataire est notifié (si son interrupteur
+     * global le permet), au plus une notification non lue par conversation.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void surMessageEnvoye(MessageEnvoye evenement) {
+        try {
+            notifierMessage(evenement.conversationId(), evenement.destinataireId());
+        } catch (RuntimeException e) {
+            JOURNAL.error("Échec de la notification du message {}", evenement.messageId(), e);
+        }
+    }
+
+    @Transactional
+    public boolean notifierMessage(Long conversationId, Long destinataireId) {
+        Conversation conversation = depotConversation.findById(conversationId).orElse(null);
+        Utilisateur destinataire = depotUtilisateur.findById(destinataireId).orElse(null);
+        if (conversation == null || destinataire == null || !destinataire.isNotificationsActivees()
+                || depot.existsByDestinataireIdAndConversationIdAndLueFalse(destinataireId, conversationId)) {
+            return false;
+        }
+        expediteur.expedier(depot.save(Notification.nouveauMessage(destinataire, conversation)));
+        return true;
     }
 
     /** @return le nombre de notifications créées */

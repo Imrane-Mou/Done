@@ -42,6 +42,15 @@
         </ul>
     </article>
 
+    <!-- Contacter le donneur : POST /conversations (idempotent : on retrouve la conversation existante). -->
+    <form th:if="${annonce.enFavori != null and !estDonneur}" th:action="@{/conversations}" method="post" class="favori">
+        <input type="hidden" name="annonceId" th:value="${annonce.id}">
+        <button type="submit" class="bouton">✉ Contacter le donneur</button>
+    </form>
+    <p th:if="${annonce.enFavori == null}">
+        <a th:href="@{/connexion(retour=|/annonces/${annonce.id}|)}">Connectez-vous</a> pour contacter le donneur.
+    </p>
+
     <!-- Favori : PUT / DELETE /moi/favoris/{id}, idempotents. -->
     <form th:if="${annonce.enFavori != null and !estDonneur}" th:action="@{/moi/favoris/{id}(id=${annonce.id})}"
           method="post" class="favori">

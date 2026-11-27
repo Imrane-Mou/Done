@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="|${conversation.sujet} — Messages — Plateforme de dons|">Conversation</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <p class="fil"><a th:href="@{/conversations}">← Mes messages</a></p>
+    <h1 th:text="${conversation.sujet}">Sujet</h1>
+    <p class="carte-meta">
+        Conversation avec <span th:text="${conversation.interlocuteurNomAffichage}">Marie</span> ·
+        <a th:if="${conversation.annonceId != null}" th:href="@{/annonces/{id}(id=${conversation.annonceId})}">voir l'annonce</a>
+        <a th:if="${conversation.lotId != null}" th:href="@{/lots/{id}(id=${conversation.lotId})}">voir le lot</a>
+    </p>
+
+    <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
+    <p class="vide" th:if="${messages.isEmpty()}">Aucun message pour l'instant : écrivez le premier.</p>
+    <ol class="fil-messages">
+        <li th:each="message, i : ${messages}" th:classappend="${message.deMoi} ? 'de-moi' : 'de-lui'"
+            th:id="${i.last} ? 'dernier' : null">
+            <p class="carte-meta">
+                <strong th:text="${message.deMoi} ? 'Vous' : ${message.auteurNomAffichage}">Marie</strong> ·
+                <time th:datetime="${message.dateEnvoi}" th:text="${@dates.jourHeure(message.dateEnvoi)}">1 janvier</time>
+            </p>
+            <p class="contenu-message" th:text="${message.contenu}">Bonjour</p>
+        </li>
+    </ol>
+
+    <form th:action="@{/conversations/{id}/messages(id=${conversation.id})}" th:object="${nouveauMessage}"
+          method="post" class="formulaire">
+        <div class="champ">
+            <label for="contenu">Votre message</label>
+            <textarea id="contenu" th:field="*{contenu}" rows="4" required maxlength="2000"
+                      th:errorclass="invalide"></textarea>
+            <p class="erreur" th:if="${#fields.hasErrors('contenu')}" th:errors="*{contenu}"></p>
+        </div>
+        <div class="boutons"><button type="submit" class="bouton">Envoyer</button></div>
+    </form>
+</div>
+</body>
+</html>

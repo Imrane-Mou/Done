@@ -21,6 +21,9 @@ public interface DepotNotification extends JpaRepository<Notification, Long> {
 
     boolean existsByDestinataireIdAndRechercheIdAndAnnonceId(Long destinataireId, Long rechercheId, Long annonceId);
 
+    /** Une notification de message encore non lue existe déjà pour cette conversation. */
+    boolean existsByDestinataireIdAndConversationIdAndLueFalse(Long destinataireId, Long conversationId);
+
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("update Notification n set n.lue = true, n.version = n.version + 1 where n.destinataire.id = :destinataireId and n.lue = false")
     int marquerToutesLues(@Param("destinataireId") Long destinataireId);
