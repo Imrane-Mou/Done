@@ -1,6 +1,7 @@
 package fr.isima.web.dons.fonctionnel;
 
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.web.support.EmpreinteDeploiement;
 import fr.isima.web.dons.domaine.Utilisateur;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,12 +43,30 @@ class RequetesConditionnellesTest extends TestFonctionnelBase {
         MvcResult resultat = lire(url, HAL);
 
         String id = url.substring(url.lastIndexOf('/') + 1);
-        assertThat(resultat.getResponse().getHeaders(HttpHeaders.ETAG)).containsExactly("\"annonce-" + id + "-0-hal\"");
+        assertThat(resultat.getResponse().getHeaders(HttpHeaders.ETAG))
+                .containsExactly("\"annonce-" + id + "-0-hal-" + EmpreinteDeploiement.valeur() + "\"");
         assertThat(resultat.getResponse().getHeaders(HttpHeaders.CACHE_CONTROL)).hasSize(1);
         assertThat(resultat.getResponse().getHeaders(HttpHeaders.LAST_MODIFIED)).hasSize(1);
         assertThat(resultat.getResponse().getHeader(HttpHeaders.LAST_MODIFIED)).isNotBlank();
         assertThat(resultat.getResponse().getHeader(HttpHeaders.CACHE_CONTROL))
                 .contains("public").contains("max-age=30").contains("must-revalidate");
+    }
+
+    /**
+     * Après un déploiement, les données n'ont pas changé mais la représentation peut
+     * l'avoir fait (gabarit, feuille de style) : l'ETag d'une version précédente de
+     * l'application ne doit pas obtenir de {@code 304}.
+     */
+    @Test
+    void detail_etagDUnDeploiementPrecedent_200NonPas304() throws Exception {
+        String etag = lire(url, "text/html").getResponse().getHeader(HttpHeaders.ETAG);
+        String deploiementPrecedent = etag.replace(EmpreinteDeploiement.valeur(), "00000000");
+
+        mvc.perform(get(url).accept("text/html").header(HttpHeaders.IF_NONE_MATCH, deploiementPrecedent))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, etag));
+        mvc.perform(get(url).accept("text/html").header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isNotModified());
     }
 
     @Test
@@ -104,7 +123,7 @@ class RequetesConditionnellesTest extends TestFonctionnelBase {
         MvcResult resultat = mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
                 .andExpect(status().isOk()).andReturn();
 
-        assertThat(resultat.getResponse().getHeader(HttpHeaders.ETAG)).endsWith("-hal-p\"");
+        assertThat(resultat.getResponse().getHeader(HttpHeaders.ETAG)).endsWith("-hal-p-" + EmpreinteDeploiement.valeur() + "\"");
         assertThat(resultat.getResponse().getHeader(HttpHeaders.CACHE_CONTROL))
                 .contains("private").contains("no-cache").doesNotContain("public");
     }

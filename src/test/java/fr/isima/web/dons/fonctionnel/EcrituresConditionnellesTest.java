@@ -1,5 +1,6 @@
 package fr.isima.web.dons.fonctionnel;
 
+import fr.isima.web.dons.web.support.EmpreinteDeploiement;
 import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
@@ -79,7 +80,7 @@ class EcrituresConditionnellesTest extends TestFonctionnelSansTransaction {
                 .andExpect(header().exists(HttpHeaders.LAST_MODIFIED))
                 .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
 
-        assertThat(nouveau).isEqualTo("\"annonce-" + id + "-1-hal-p\"").isNotEqualTo(etag);
+        assertThat(nouveau).isEqualTo("\"annonce-" + id + "-1-hal-p-" + EmpreinteDeploiement.valeur() + "\"").isNotEqualTo(etag);
         // L'ETag renvoyé par l'écriture permet d'enchaîner sans relire.
         mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("marie")).header(HttpHeaders.IF_MATCH, nouveau)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"statut\":\"RESERVEE\"}"))

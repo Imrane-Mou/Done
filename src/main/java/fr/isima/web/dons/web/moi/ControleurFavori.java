@@ -23,7 +23,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.util.DigestUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,7 +31,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import java.nio.charset.StandardCharsets;
 import java.util.stream.Collectors;
 
 import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.afford;
@@ -134,7 +132,7 @@ public class ControleurFavori {
                 .map(f -> f.getId().getAnnonceId() + ":" + f.getAnnonce().getVersion() + ":" + f.getDateAjout().toEpochMilli())
                 .collect(Collectors.joining(",")) + "|" + page.getTotalElements() + "|" + variante
                 + "|" + Conditionnel.requeteNormalisee(requete);
-        return "W/\"" + DigestUtils.md5DigestAsHex(empreinte.getBytes(StandardCharsets.UTF_8)) + "\"";
+        return Conditionnel.etagFaible(empreinte);
     }
 
     /** {@code 204} pour l'API ; {@code 303} vers l'annonce (ou la liste des favoris) depuis un formulaire. */

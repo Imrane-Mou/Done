@@ -1,5 +1,6 @@
 package fr.isima.web.dons.fonctionnel;
 
+import fr.isima.web.dons.web.support.EmpreinteDeploiement;
 import fr.isima.web.dons.Csrf;
 import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
@@ -81,7 +82,7 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
         Long id = depotAnnonce.findAll().getFirst().getId();
         MvcResult premiere = mvc.perform(get("/annonces/" + id).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
-                .andExpect(header().string(HttpHeaders.ETAG, "\"annonce-" + id + "-0-html\""))
+                .andExpect(header().string(HttpHeaders.ETAG, "\"annonce-" + id + "-0-html-" + EmpreinteDeploiement.valeur() + "\""))
                 .andReturn();
 
         mvc.perform(get("/annonces/" + id).accept(MediaType.TEXT_HTML)
@@ -108,7 +109,7 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
                 .andExpect(content().string(containsString("Votre annonce est publiée.")))
                 .andReturn().getResponse().getContentAsString();
         String etag = page.replaceAll("(?s).*name=\"_etag\" value=\"([^\"]+)\".*", "$1").replace("&quot;", "\"");
-        assertThat(etag).endsWith("-html-p\"");
+        assertThat(etag).endsWith("-html-p-" + EmpreinteDeploiement.valeur() + "\"");
 
         // Édition avec _method=PUT et _etag
         mvc.perform(post(url).with(Csrf.jeton()).cookie(cookie("marie")).accept(MediaType.TEXT_HTML)

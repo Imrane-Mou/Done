@@ -1,5 +1,6 @@
 package fr.isima.web.dons.web;
 
+import fr.isima.web.dons.web.support.EmpreinteDeploiement;
 import fr.isima.web.dons.Csrf;
 import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
@@ -120,7 +121,7 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
                 .andExpect(view().name("annonce/detail"))
                 .andExpect(model().attribute("estDonneur", true))
                 .andExpect(content().string(allOf(containsString("Gérer l'annonce"),
-                        containsString("value=\"&quot;annonce-42-3-html-p&quot;\""),
+                        containsString("value=\"&quot;annonce-42-3-html-p-" + EmpreinteDeploiement.valeur() + "&quot;\""),
                         containsString("Marquer comme réservée"), containsString("name=\"_method\" value=\"PATCH\""))));
     }
 

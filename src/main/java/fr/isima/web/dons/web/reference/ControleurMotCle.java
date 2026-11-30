@@ -14,14 +14,12 @@ import org.springframework.hateoas.server.core.Relation;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
-import org.springframework.util.DigestUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -52,7 +50,7 @@ public class ControleurMotCle {
         List<MotCle> motsCles = service.motsCles(q, limite);
         String empreinte = motsCles.stream().map(MotCle::getLibelle).collect(Collectors.joining(","))
                 + "|" + Conditionnel.variante(TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL));
-        String etag = "W/\"" + DigestUtils.md5DigestAsHex(empreinte.getBytes(StandardCharsets.UTF_8)) + "\"";
+        String etag = Conditionnel.etagFaible(empreinte);
         if (Conditionnel.nonModifie(requete, etag, null, ConfigurationCache.PUBLIC_LONG)) {
             return null;
         }

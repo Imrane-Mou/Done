@@ -5,6 +5,7 @@ import fr.isima.web.dons.domaine.MotCle;
 import fr.isima.web.dons.service.VersionAttendue;
 import fr.isima.web.dons.service.VersionPerimeeException;
 import fr.isima.web.dons.web.support.Conditionnel;
+import fr.isima.web.dons.web.support.EmpreinteDeploiement;
 import fr.isima.web.dons.web.support.PreconditionRequiseException;
 import fr.isima.web.dons.web.support.TypesMedias;
 import org.junit.jupiter.api.Test;
@@ -29,15 +30,36 @@ class ConditionnelTest {
 
     private static final MediaType HAL = TypesMedias.HAL_TYPE;
 
+    /** Empreinte de déploiement, dernière composante de tout ETag de représentation. */
+    private static final String DEPLOIEMENT = EmpreinteDeploiement.valeur();
+
     @Test
     void etagRessource_format() {
-        assertThat(Conditionnel.etagRessource("annonce", 42L, 7, HAL)).isEqualTo("\"annonce-42-7-hal\"");
+        assertThat(Conditionnel.etagRessource("annonce", 42L, 7, HAL))
+                .isEqualTo("\"annonce-42-7-hal-" + DEPLOIEMENT + "\"");
         assertThat(Conditionnel.etagRessource("annonce", 42L, 7, TypesMedias.HAL_FORMS_TYPE))
-                .isEqualTo("\"annonce-42-7-hal-forms\"");
+                .isEqualTo("\"annonce-42-7-hal-forms-" + DEPLOIEMENT + "\"");
         assertThat(Conditionnel.etagRessource("annonce", 42L, 7, MediaType.TEXT_HTML))
-                .isEqualTo("\"annonce-42-7-html\"");
+                .isEqualTo("\"annonce-42-7-html-" + DEPLOIEMENT + "\"");
         assertThat(Conditionnel.etagRessource("annonce", 42L, 7, MediaType.APPLICATION_JSON))
-                .isEqualTo("\"annonce-42-7-json\"");
+                .isEqualTo("\"annonce-42-7-json-" + DEPLOIEMENT + "\"");
+        assertThat(DEPLOIEMENT).matches("[0-9a-f]{8}");
+    }
+
+    @Test
+    void etagImmuable_sansEmpreinteDeDeploiement() {
+        assertThat(Conditionnel.etagImmuable("photo", 12L, 0, "jpg")).isEqualTo("\"photo-12-0-jpg\"");
+    }
+
+    @Test
+    void etagFaible_dependDuDeploiement_etResteLuParIfMatchCommeUneVersion() {
+        assertThat(Conditionnel.etagFaible("a:1;b:2")).startsWith("W/\"").isEqualTo(Conditionnel.etagFaible("a:1;b:2"))
+                .isNotEqualTo("W/\"" + org.springframework.util.DigestUtils.md5DigestAsHex(
+                        "a:1;b:2".getBytes(java.nio.charset.StandardCharsets.UTF_8)) + "\"");
+        // Un ETag fort d'une autre version déployée désigne toujours la même version de la ressource.
+        MockHttpServletRequest requete = new MockHttpServletRequest();
+        requete.addHeader(HttpHeaders.IF_MATCH, "\"annonce-42-7-hal-p-0badcafe\"");
+        assertThat(Conditionnel.versionAttendue(requete, "annonce", 42L).versions()).containsExactly(7L);
     }
 
     @Test

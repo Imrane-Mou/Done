@@ -40,7 +40,10 @@ import java.util.stream.Collectors;
  *       version est comparée dans la transaction ({@code 412} si périmée).</li>
  * </ul>
  * Le type de média entre dans l'ETag : les représentations HTML et HAL d'une même
- * URL diffèrent.
+ * URL diffèrent. L'{@link EmpreinteDeploiement} y entre aussi : un déploiement qui
+ * change la représentation (gabarit, feuille de style, liens) change l'ETag, même
+ * si les données sont identiques. {@code If-Match} n'en tient pas compte (seule la
+ * version compte) : une écriture préparée avant un déploiement reste acceptée.
  */
 public final class Conditionnel {
 
@@ -52,14 +55,31 @@ public final class Conditionnel {
 
     // ---------------------------------------------------------------- calcul
 
-    /** ETag fort d'une ressource unique : type + id + version JPA + type de média — {@code "annonce-42-7-hal"}. */
+    /**
+     * ETag fort d'une ressource unique : type + id + version JPA + type de média +
+     * empreinte de déploiement — {@code "annonce-42-7-hal-3fa9c1d2"}.
+     */
     public static String etagRessource(String type, Long id, long version, MediaType media) {
         return etagRessource(type, id, version, variante(media));
     }
 
     /** @param variante type de média et, le cas échéant, perspective de l'appelant ({@code "hal-p"}) */
     public static String etagRessource(String type, Long id, long version, String variante) {
+        return etagImmuable(type, id, version, variante + "-" + EmpreinteDeploiement.valeur());
+    }
+
+    /**
+     * ETag d'un contenu qui ne dépend pas de l'application (octets d'une photo) :
+     * sans empreinte de déploiement, il reste valable d'une version à l'autre.
+     */
+    public static String etagImmuable(String type, Long id, long version, String variante) {
         return "\"" + type + "-" + id + "-" + version + "-" + variante + "\"";
+    }
+
+    /** ETag faible : MD5 de l'empreinte des données, complétée par celle du déploiement. */
+    public static String etagFaible(String empreinteDonnees) {
+        String empreinte = empreinteDonnees + "|deploiement=" + EmpreinteDeploiement.valeur();
+        return "W/\"" + DigestUtils.md5DigestAsHex(empreinte.getBytes(StandardCharsets.UTF_8)) + "\"";
     }
 
     /** ETag faible d'une collection : empreinte MD5 de (ids, versions, total, média, filtres). */
@@ -73,7 +93,7 @@ public final class Conditionnel {
         empreinte.append("|total=").append(page.getTotalElements())
                 .append('|').append(variante)
                 .append('|').append(requeteNormalisee);
-        return "W/\"" + DigestUtils.md5DigestAsHex(empreinte.toString().getBytes(StandardCharsets.UTF_8)) + "\"";
+        return etagFaible(empreinte.toString());
     }
 
     /** Date de dernière modification d'une page : la plus récente de ses éléments. */
