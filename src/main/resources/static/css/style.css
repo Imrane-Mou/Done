@@ -123,6 +123,15 @@ input[type="text"], input[type="search"], input[type="email"], input[type="passw
 .carte-titre a { text-decoration: none; }
 .carte-titre a:hover { text-decoration: underline; }
 .carte-meta, .carte-date { margin: 0; color: var(--encre-douce); font-size: .9rem; }
+/* Carte entièrement cliquable : le lien du titre (seul lien de la carte, qui lui donne
+   son nom accessible) est étendu à toute la carte par un pseudo-élément. Réservé aux
+   cartes sans autre élément interactif (pas les recherches sauvegardées). */
+.carte-cliquable { position: relative; transition: border-color .15s, box-shadow .15s; }
+.carte-cliquable .carte-titre a::after { content: ""; position: absolute; inset: 0; border-radius: var(--rayon); }
+.carte-cliquable:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgb(0 0 0 / .08); }
+.carte-cliquable:hover .carte-titre a { text-decoration: underline; }
+.carte-cliquable .carte-titre a:focus-visible { outline: none; }
+.carte-cliquable .carte-titre a:focus-visible::after { outline: 3px solid #e0a526; outline-offset: 2px; }
 /* Photo principale en tête de carte, recadrée au même format pour aligner la grille. */
 .carte-photo { display: block; width: calc(100% + 2 * var(--espace)); margin: calc(-1 * var(--espace)) calc(-1 * var(--espace)) .3rem; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--rayon) var(--rayon) 0 0; background: var(--fond); }
 .carte-sans-photo { display: grid; place-items: center; color: var(--encre-douce); font-size: .85rem; border-bottom: 1px solid var(--bordure); }

@@ -13,7 +13,7 @@
     <p class="compte" th:text="${page.totalElements == 1} ? '1 lot' : |${page.totalElements} lots|">3 lots</p>
     <p class="vide" th:if="${lots.isEmpty()}">Aucun lot pour le moment.</p>
     <div class="grille">
-        <article class="carte" th:each="lot : ${lots}">
+        <article class="carte carte-cliquable" th:each="lot : ${lots}">
             <h3 class="carte-titre"><a th:href="@{/lots/{id}(id=${lot.id})}" th:text="${lot.titre}">Lot</a></h3>
             <p class="carte-meta">
                 <span th:text="${lot.nombreAnnonces == 1} ? '1 objet' : |${lot.nombreAnnonces} objets|">3 objets</span> ·

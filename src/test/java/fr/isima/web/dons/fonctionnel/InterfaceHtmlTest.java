@@ -62,6 +62,27 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("private")));
     }
 
+    /**
+     * Carte d'objet entièrement cliquable : son unique lien (le titre) est étendu à
+     * toute la carte en CSS. Cela suppose qu'elle ne contienne aucun autre élément
+     * interactif, qui serait recouvert ; les cartes de recherche (avec boutons) en sont exclues.
+     */
+    @Test
+    void carteDObjet_cliquableEnEntier_unSeulLienVersLAnnonce() throws Exception {
+        String page = mvc.perform(get("/annonces").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String carte = page.replaceAll("(?s).*(<article class=\"carte carte-cliquable\">.*?</article>).*", "$1");
+        assertThat(carte).startsWith("<article").contains("Vélo de ville");
+        Long id = depotAnnonce.findAll().getFirst().getId();
+        assertThat(carte.split("<a ", -1)).hasSize(2);
+        assertThat(carte).contains("href=\"/annonces/" + id + "\"").doesNotContain("<button", "<form");
+
+        fabrique.recherche(marie, "Vélos", new fr.isima.web.dons.domaine.CritereRecherche());
+        mvc.perform(get("/moi/recherches").accept(MediaType.TEXT_HTML).cookie(cookie("marie")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("carte-cliquable"))));
+    }
+
     @Test
     void feuilleDeStyle_urlVersionneeEtCacheLong() throws Exception {
         String page = mvc.perform(get("/annonces").accept(MediaType.TEXT_HTML))

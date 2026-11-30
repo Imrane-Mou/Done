@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <html lang="fr" xmlns:th="http://www.thymeleaf.org">
 <body>
-<article th:fragment="carte(annonce)" class="carte">
+<!-- Toute la carte est cliquable (.carte-cliquable) : le lien du titre s'étend à elle. -->
+<article th:fragment="carte(annonce)" class="carte carte-cliquable">
     <!-- Décorative (alt vide) : le titre qui suit nomme déjà l'objet. -->
     <img class="carte-photo" th:if="${annonce.photoPrincipale() != null}" alt="" loading="lazy"
          th:src="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${annonce.photoPrincipale()})}">
