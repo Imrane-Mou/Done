@@ -20,7 +20,8 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
-html { font-size: 100%; }
+/* La barre du haut reste visible : les ancres (#contenu…) s'arrêtent sous elle. */
+html { font-size: 100%; scroll-padding-top: 5rem; }
 
 body {
     margin: 0;
@@ -48,10 +49,11 @@ h2 { font-size: 1.3rem; }
 
 /* Lien d'évitement (navigation au clavier) */
 .evitement { position: absolute; left: -999px; top: 0; background: var(--surface); padding: .5rem 1rem; }
-.evitement:focus { left: 1rem; z-index: 10; }
+.evitement:focus { left: 1rem; z-index: 30; }
 
 /* ----------------------------------------------------------- en-tête */
-.entete { background: var(--surface); border-bottom: 1px solid var(--bordure); }
+/* Barre fixe en haut de l'écran pendant le défilement (sticky : ne recouvre pas le contenu). */
+.entete { position: sticky; top: 0; z-index: 20; background: var(--surface); border-bottom: 1px solid var(--bordure); box-shadow: 0 1px 4px rgb(0 0 0 / .06); }
 .entete nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--espace); padding-block: .75rem; }
 .marque { font-weight: 700; font-size: 1.15rem; text-decoration: none; color: var(--encre); }
 .menu { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; list-style: none; margin: 0; padding: 0; }
@@ -158,6 +160,12 @@ input[type="text"], input[type="search"], input[type="email"], input[type="passw
 
 /* ----------------------------------------------------------- petits écrans */
 @media (max-width: 48rem) {
+    /* Barre fixe compacte : le menu tient sur une ligne qui défile horizontalement,
+       au lieu de s'empiler et d'occuper la moitié de l'écran. */
+    html { scroll-padding-top: 7rem; }
+    .entete nav { gap: .4rem; padding-block: .5rem; }
+    .menu { flex-wrap: nowrap; width: 100%; overflow-x: auto; padding-bottom: .25rem; }
+    .menu li { flex: none; white-space: nowrap; }
     .mise-en-page-liste { grid-template-columns: 1fr; }
     .ligne { grid-template-columns: 1fr; }
     h1 { font-size: 1.55rem; }
