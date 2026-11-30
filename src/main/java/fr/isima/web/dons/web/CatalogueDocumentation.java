@@ -1,5 +1,8 @@
 package fr.isima.web.dons.web;
 
+import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Photo;
+
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -35,6 +38,13 @@ public final class CatalogueDocumentation {
         relation("mots-cles", "Mots-clés", "GET, PUT",
                 "Sur une annonce : ses mots-clés (PUT remplace l'ensemble, conditionnel). À la racine : autocomplétion "
                 + "(?q=, ?limite=).");
+        relation("photo", "Photo de l'objet", "GET, DELETE",
+                "Image de l'annonce (type de média dans « type »), la principale en premier. Immuable : mise en cache "
+                + "longue (immutable). DELETE la retire (donneur, idempotent, 204).");
+        relation("photos", "Photos d'une annonce", "GET, POST",
+                "Métadonnées des photos (" + Annonce.MAX_PHOTOS + " au plus). POST ajoute une photo : corps brut "
+                + "image/jpeg, image/png ou image/webp de " + Photo.TAILLE_MAX / (1024 * 1024) + " Mo au plus "
+                + "(201 + Location). If-Match facultatif.");
         relation("zones", "Zones utilisées", "GET", "Départements, codes postaux et villes où des annonces sont proposées.");
         relation("favori", "Favori de l'appelant", "GET, PUT, DELETE",
                 "État de mise en favori de l'annonce : PUT l'ajoute, DELETE la retire (idempotents, 204).");
@@ -89,7 +99,13 @@ public final class CatalogueDocumentation {
         erreur("methode-non-autorisee", "Méthode non autorisée", "405",
                 "Cette méthode HTTP ne s'applique pas à la ressource ; l'en-tête Allow liste les méthodes possibles.");
         erreur("type-non-supporte", "Type de contenu non pris en charge", "415",
-                "Envoyez du JSON (application/json) ou un formulaire (application/x-www-form-urlencoded).");
+                "Envoyez du JSON (application/json) ou un formulaire (application/x-www-form-urlencoded) ; "
+                + "une photo, en image/jpeg, image/png ou image/webp.");
+        erreur("photo-invalide", "Photo non reconnue", "415",
+                "Le contenu n'est pas une image JPEG, PNG ou WebP : le format est vérifié sur les octets eux-mêmes, "
+                + "pas sur le type déclaré.");
+        erreur("trop-volumineux", "Contenu trop volumineux", "413",
+                "Une photo pèse au plus " + Photo.TAILLE_MAX / (1024 * 1024) + " Mo.");
     }
 
     private CatalogueDocumentation() {

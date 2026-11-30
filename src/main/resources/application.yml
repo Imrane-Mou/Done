@@ -31,12 +31,22 @@ spring:
   web.locale: fr
   web.locale-resolver: fixed
   threads.virtual.enabled: true
+  # Envoi de photos par formulaire : 2 Mo par photo (Photo.TAILLE_MAX). Seuil d'écriture
+  # sur disque au-dessus de la taille maximale : un envoi reste en mémoire, aucun
+  # fichier temporaire n'est créé sur l'instance.
+  servlet.multipart:
+    max-file-size: 2MB
+    max-request-size: 3MB
+    file-size-threshold: 4MB
 
 server:
   port: ${PORT:8080}
   servlet.context-path: ${CONTEXTE:}
   forward-headers-strategy: framework
   shutdown: graceful
+  # Un envoi refusé (413) est lu jusqu'au bout plutôt que de couper la connexion :
+  # le navigateur affiche la page d'erreur au lieu d'une « connexion réinitialisée ».
+  tomcat.max-swallow-size: 32MB
   compression:
     enabled: true
     mime-types: text/html,text/css,application/json,application/hal+json,application/prs.hal-forms+json

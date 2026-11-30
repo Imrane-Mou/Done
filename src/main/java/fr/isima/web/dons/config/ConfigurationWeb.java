@@ -41,13 +41,15 @@ public class ConfigurationWeb implements WebMvcConfigurer {
      */
     /**
      * HAL : {@code application/json} reste un alias de HAL (un client naïf reçoit du HAL
-     * valide), et {@code curies} est toujours rendu sous forme de tableau.
+     * valide) ; {@code curies} et {@code photo} sont toujours rendus sous forme de
+     * tableau (même forme qu'il y ait une photo ou plusieurs).
      */
     @Bean
     HalConfiguration configurationHal() {
         return new HalConfiguration()
                 .withMediaType(MediaType.APPLICATION_JSON)
-                .withRenderSingleLinksFor(LinkRelation.of("curies"), HalConfiguration.RenderSingleLinks.AS_ARRAY);
+                .withRenderSingleLinksFor(LinkRelation.of("curies"), HalConfiguration.RenderSingleLinks.AS_ARRAY)
+                .withRenderSingleLinksFor(LinkRelation.of("photo"), HalConfiguration.RenderSingleLinks.AS_ARRAY);
     }
 
     @Bean

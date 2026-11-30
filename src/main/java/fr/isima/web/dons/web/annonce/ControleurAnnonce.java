@@ -292,7 +292,8 @@ public class ControleurAnnonce {
                 .addAttribute("estDonneur", estDonneur)
                 // ETag de la version affichée : renvoyé par les formulaires (_etag → If-Match)
                 .addAttribute("etag", etag)
-                .addAttribute("transitions", estDonneur ? transitionsProposees(annonce.getStatut()) : List.of());
+                .addAttribute("transitions", estDonneur ? transitionsProposees(annonce.getStatut()) : List.of())
+                .addAttribute("maxPhotos", Annonce.MAX_PHOTOS);
         return "annonce/detail";
     }
 

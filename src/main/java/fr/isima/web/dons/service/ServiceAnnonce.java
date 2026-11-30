@@ -2,11 +2,16 @@ package fr.isima.web.dons.service;
 
 import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.depot.DepotMotCle;
+import fr.isima.web.dons.depot.DepotPhoto;
 import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.depot.VersionAnnonce;
+import fr.isima.web.dons.depot.VersionPhoto;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.ContenuPhoto;
 import fr.isima.web.dons.domaine.CritereRecherche;
+import fr.isima.web.dons.domaine.FormatPhoto;
 import fr.isima.web.dons.domaine.MotCle;
+import fr.isima.web.dons.domaine.Photo;
 import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.domaine.Utilisateur;
 import fr.isima.web.dons.domaine.Zone;
@@ -47,14 +52,16 @@ public class ServiceAnnonce {
     private final DepotAnnonce depot;
     private final DepotMotCle depotMotCle;
     private final DepotUtilisateur depotUtilisateur;
+    private final DepotPhoto depotPhoto;
     private final ApplicationEventPublisher evenements;
     private final Clock horloge;
 
     public ServiceAnnonce(DepotAnnonce depot, DepotMotCle depotMotCle, DepotUtilisateur depotUtilisateur,
-                          ApplicationEventPublisher evenements, Clock horloge) {
+                          DepotPhoto depotPhoto, ApplicationEventPublisher evenements, Clock horloge) {
         this.depot = depot;
         this.depotMotCle = depotMotCle;
         this.depotUtilisateur = depotUtilisateur;
+        this.depotPhoto = depotPhoto;
         this.evenements = evenements;
         this.horloge = horloge;
     }
@@ -88,9 +95,12 @@ public class ServiceAnnonce {
 
     /** @throws RessourceIntrouvableException si l'annonce n'existe pas ou n'est pas consultable par l'appelant */
     public Annonce consulter(Long id, Long appelantId) {
-        return depot.findAvecDetailsById(id)
-                .filter(annonce -> annonce.estConsultablePar(appelantId))
+        Annonce annonce = depot.findAvecDetailsById(id)
+                .filter(a -> a.estConsultablePar(appelantId))
                 .orElseThrow(() -> RessourceIntrouvableException.de("Annonce", id));
+        // Photos chargées à part : joindre deux collections multiplierait les lignes.
+        annonce.getPhotos().size();
+        return annonce;
     }
 
     /** Annonce que l'appelant peut modifier (formulaire d'édition) : {@code 404} / {@code 403} sinon. */
@@ -183,6 +193,58 @@ public class ServiceAnnonce {
         return depot.saveAndFlush(annonce);
     }
 
+    // ------------------------------------------------------------------ photos
+
+    /**
+     * Validateurs et visibilité d'une photo, sans lire ses octets : permet de répondre
+     * {@code 304} sans accès au contenu.
+     *
+     * @throws RessourceIntrouvableException si la photo n'appartient pas à l'annonce ou n'est pas visible
+     */
+    public VersionPhoto versionPhoto(Long annonceId, Long photoId, Long appelantId) {
+        return depotPhoto.findVersion(annonceId, photoId)
+                .filter(version -> version.estConsultablePar(appelantId))
+                .orElseThrow(() -> RessourceIntrouvableException.de("Photo", photoId));
+    }
+
+    /** Octets d'une photo dont la visibilité a été vérifiée par {@link #versionPhoto}. */
+    public byte[] contenuPhoto(VersionPhoto version) {
+        return depotPhoto.findOctets(version.id())
+                .orElseThrow(() -> RessourceIntrouvableException.de("Photo", version.id()));
+    }
+
+    /**
+     * Ajoute une photo à l'annonce (donneur uniquement). Le format est reconnu à la
+     * signature des octets, jamais au type déclaré par le client.
+     *
+     * @throws PhotoTropVolumineuseException au-delà de {@link Photo#TAILLE_MAX} octets
+     * @throws PhotoInvalideException        si ce n'est pas une image JPEG, PNG ou WebP
+     */
+    @Transactional
+    public Photo ajouterPhoto(Long id, Long appelantId, VersionAttendue attendue, byte[] octets) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
+        if (octets.length > Photo.TAILLE_MAX) {
+            throw new PhotoTropVolumineuseException();
+        }
+        FormatPhoto format = FormatPhoto.reconnaitre(octets).orElseThrow(PhotoInvalideException::new);
+        Photo photo = annonce.ajouterPhoto(format, octets.length, Instant.now(horloge));
+        // flush (et non saveAndFlush, dont le merge copierait la nouvelle photo) : la
+        // photo est insérée par cascade et reçoit son identifiant, la version de
+        // l'annonce est incrémentée.
+        depot.flush();
+        depotPhoto.save(new ContenuPhoto(photo, octets));
+        return photo;
+    }
+
+    /** Retrait idempotent d'une photo (donneur uniquement). */
+    @Transactional
+    public Annonce retirerPhoto(Long id, Long appelantId, Long photoId) {
+        Annonce annonce = modifiable(id, appelantId, VersionAttendue.QUELCONQUE);
+        annonce.retirerPhoto(photoId);
+        depot.flush();
+        return annonce;
+    }
+
     // ------------------------------------------------------------------ interne
 
     /**
@@ -231,14 +293,25 @@ public class ServiceAnnonce {
     }
 
     /**
-     * Initialise les mots-clés de la page avant fermeture de la session : le premier
-     * accès charge ceux de toute la page en une requête ({@code default_batch_fetch_size}).
-     * ({@code size()} et non {@code Hibernate.initialize} : le getter renvoie une vue non modifiable.)
+     * Initialise les mots-clés et les photos de la page avant fermeture de la session :
+     * le premier accès charge ceux de toute la page en une requête
+     * ({@code default_batch_fetch_size}).
      */
     private static Page<Annonce> charger(Page<Annonce> page) {
         List<Annonce> contenu = page.getContent();
-        contenu.forEach(a -> a.getMotsCles().size());
+        contenu.forEach(ServiceAnnonce::initialiser);
         return page;
+    }
+
+    /**
+     * Associations d'une annonce lues par ses représentations, à initialiser dans la
+     * transaction ({@code open-in-view: false}). {@code size()} et non
+     * {@code Hibernate.initialize} : les getters renvoient des vues non modifiables.
+     */
+    static Annonce initialiser(Annonce annonce) {
+        annonce.getMotsCles().size();
+        annonce.getPhotos().size();
+        return annonce;
     }
 
     private static <T> T valeurOu(T valeur, T parDefaut) {

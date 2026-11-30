@@ -121,6 +121,9 @@ input[type="text"], input[type="search"], input[type="email"], input[type="passw
 .carte-titre a { text-decoration: none; }
 .carte-titre a:hover { text-decoration: underline; }
 .carte-meta, .carte-date { margin: 0; color: var(--encre-douce); font-size: .9rem; }
+/* Photo principale en tête de carte, recadrée au même format pour aligner la grille. */
+.carte-photo { display: block; width: calc(100% + 2 * var(--espace)); margin: calc(-1 * var(--espace)) calc(-1 * var(--espace)) .3rem; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--rayon) var(--rayon) 0 0; background: var(--fond); }
+.carte-sans-photo { display: grid; place-items: center; color: var(--encre-douce); font-size: .85rem; border-bottom: 1px solid var(--bordure); }
 
 .pastille { display: inline-block; align-self: flex-start; margin: 0; padding: .1rem .55rem; border-radius: 999px; background: #efe7d3; font-size: .8rem; font-weight: 600; }
 .pastille-lot { background: #dfe8f3; }
@@ -139,6 +142,19 @@ input[type="text"], input[type="search"], input[type="email"], input[type="passw
 .description { white-space: pre-line; background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--rayon); padding: var(--espace); margin-block: var(--espace); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: calc(var(--espace) * 2); padding-top: var(--espace); border-top: 1px solid var(--bordure); }
 .actions h2 { flex-basis: 100%; margin: 0; }
+.actions h2 small { font-size: .9rem; font-weight: 400; color: var(--encre-douce); }
+
+/* Photos : la principale en grand, les autres en vignettes. */
+.galerie { margin-block: var(--espace); }
+.photo-principale { display: block; width: 100%; max-height: 28rem; object-fit: contain; background: var(--surface); border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.vignettes { display: flex; flex-wrap: wrap; gap: .6rem; list-style: none; margin: .6rem 0 0; padding: 0; }
+.vignettes img { display: block; width: 7rem; aspect-ratio: 1; object-fit: cover; border: 1px solid var(--bordure); border-radius: var(--rayon); }
+.photos .vignettes { flex-basis: 100%; margin: 0; }
+.photos .vignettes li { display: grid; gap: .35rem; justify-items: center; }
+.envoi-photo { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; flex-basis: 100%; }
+.envoi-photo label { flex-basis: 100%; font-weight: 600; }
+.envoi-photo small { font-weight: 400; color: var(--encre-douce); }
+.bouton.petit { padding: .2rem .6rem; font-size: .85rem; }
 
 /* ----------------------------------------------------------- petits écrans */
 @media (max-width: 48rem) {

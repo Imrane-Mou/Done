@@ -49,6 +49,9 @@ public class AssembleurAnnonce implements RepresentationModelAssembler<Annonce, 
         modele.add(linkTo(methodOn(ControleurUtilisateur.class)
                 .detailHal(annonce.getDonneur().getPseudo(), null)).withRel("donneur"));
         modele.add(linkTo(methodOn(ControleurAnnonce.class).motsClesHal(id, null, null)).withRel("mots-cles"));
+        // Images directement utilisables (principale en tête, type de média annoncé) + leur collection.
+        annonce.getPhotos().forEach(photo -> modele.add(ControleurPhoto.lienImage(id, photo).withRel("photo")));
+        modele.add(ControleurPhoto.lienCollection(id));
         modele.add(linkTo(ControleurAnnonce.class).withRel(IanaLinkRelations.COLLECTION));
         if (appelantId != null) {
             // Affordance selon l'état : ajouter (PUT) ou retirer (DELETE) le favori.

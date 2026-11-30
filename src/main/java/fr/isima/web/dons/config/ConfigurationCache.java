@@ -9,8 +9,10 @@ import java.time.Duration;
  * <table>
  *   <tr><td>{@link #PUBLIC_COURT}</td><td>annonces, lots, profils publics (appelant anonyme)</td></tr>
  *   <tr><td>{@link #PUBLIC_LONG}</td><td>mots-clés, zones</td></tr>
- *   <tr><td>{@link #PUBLIC_TRES_LONG}</td><td>documentation des relations</td></tr>
- *   <tr><td>{@link #PRIVE}</td><td>{@code /moi/**}, {@code /conversations/**}, toute représentation personnalisée</td></tr>
+ *   <tr><td>{@link #PUBLIC_TRES_LONG}</td><td>documentation des relations, photos d'une annonce publique
+ *       (immuables : un remplacement crée une nouvelle URL)</td></tr>
+ *   <tr><td>{@link #PRIVE}</td><td>{@code /moi/**}, {@code /conversations/**}, toute représentation personnalisée,
+ *       photos d'un brouillon</td></tr>
  *   <tr><td>{@link #AUCUN}</td><td>{@code /jetons}, {@code /actuator/**}, erreurs</td></tr>
  * </table>
  * Les ressources statiques ({@code /css/**}) sont servies avec une URL versionnée

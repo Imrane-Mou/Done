@@ -2,17 +2,24 @@ package fr.isima.web.dons.unitaire;
 
 import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.depot.DepotMotCle;
+import fr.isima.web.dons.depot.DepotPhoto;
 import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.ContenuPhoto;
+import fr.isima.web.dons.domaine.FormatPhoto;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.MotCle;
+import fr.isima.web.dons.domaine.Photo;
+import fr.isima.web.dons.domaine.RegleMetierException;
 import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.domaine.TransitionInterditeException;
 import fr.isima.web.dons.domaine.Utilisateur;
 import fr.isima.web.dons.domaine.Zone;
 import fr.isima.web.dons.service.AccesRefuseException;
 import fr.isima.web.dons.service.DonneesAnnonce;
+import fr.isima.web.dons.service.PhotoInvalideException;
+import fr.isima.web.dons.service.PhotoTropVolumineuseException;
 import fr.isima.web.dons.service.RessourceIntrouvableException;
 import fr.isima.web.dons.service.ServiceAnnonce;
 import fr.isima.web.dons.service.VersionAttendue;
@@ -55,6 +62,8 @@ class ServiceAnnonceTest {
     @Mock
     private DepotUtilisateur depotUtilisateur;
     @Mock
+    private DepotPhoto depotPhoto;
+    @Mock
     private ApplicationEventPublisher evenements;
 
     private ServiceAnnonce service;
@@ -63,7 +72,7 @@ class ServiceAnnonceTest {
 
     @BeforeEach
     void preparer() {
-        service = new ServiceAnnonce(depot, depotMotCle, depotUtilisateur, evenements, Clock.fixed(MAINTENANT, ZoneOffset.UTC));
+        service = new ServiceAnnonce(depot, depotMotCle, depotUtilisateur, depotPhoto, evenements, Clock.fixed(MAINTENANT, ZoneOffset.UTC));
         marie = avecId(new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie"), 1L);
         paul = avecId(new Utilisateur("paul", "paul@exemple.fr", "hash", "Paul"), 2L);
         lenient().when(depot.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
@@ -282,5 +291,97 @@ class ServiceAnnonceTest {
         service.modifierPartiellement(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, publier);
 
         verify(evenements, org.mockito.Mockito.times(1)).publishEvent(any(AnnoncePubliee.class));
+    }
+
+    // ------------------------------------------------------------------ photos
+
+    /** Plus petit contenu portant la signature JPEG. */
+    private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10};
+
+    /** Annonce de marie dont le {@code flush} attribue un identifiant aux nouvelles photos, comme la base. */
+    private Annonce annonceDeMarieAvecPhotos() {
+        Annonce annonce = annonceDeMarie(StatutAnnonce.PUBLIEE);
+        long[] suivant = {100L};
+        lenient().doAnswer(i -> {
+            annonce.getPhotos().stream().filter(p -> p.getId() == null).forEach(p -> avecId(p, suivant[0]++));
+            return null;
+        }).when(depot).flush();
+        return annonce;
+    }
+
+    @Test
+    void ajouterPhoto_donneur_formatReconnuEtOctetsEnregistres() {
+        Annonce annonce = annonceDeMarieAvecPhotos();
+
+        Photo photo = service.ajouterPhoto(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, JPEG);
+
+        assertThat(photo.getFormat()).isEqualTo(FormatPhoto.JPEG);
+        assertThat(photo.getTaille()).isEqualTo(JPEG.length);
+        assertThat(photo.getDateAjout()).isEqualTo(MAINTENANT);
+        assertThat(annonce.getPhotos()).containsExactly(photo);
+        verify(depot).flush();
+        verify(depotPhoto).save(org.mockito.ArgumentMatchers.argThat((ContenuPhoto c) -> c.getId().equals(photo.getId())
+                && c.isNew() && java.util.Arrays.equals(c.getOctets(), JPEG)));
+    }
+
+    @Test
+    void ajouterPhoto_nonDonneur_accesRefuseSansEcriture() {
+        annonceDeMarie(StatutAnnonce.PUBLIEE);
+
+        assertThatThrownBy(() -> service.ajouterPhoto(ID_ANNONCE, paul.getId(), VersionAttendue.QUELCONQUE, JPEG))
+                .isInstanceOf(AccesRefuseException.class);
+        verify(depotPhoto, never()).save(any());
+    }
+
+    @Test
+    void ajouterPhoto_versionPerimee_refusee() {
+        annonceDeMarie(StatutAnnonce.PUBLIEE);
+
+        assertThatThrownBy(() -> service.ajouterPhoto(ID_ANNONCE, marie.getId(), VersionAttendue.parmi(Set.of(1L)), JPEG))
+                .isInstanceOf(VersionPerimeeException.class);
+    }
+
+    @Test
+    void ajouterPhoto_contenuQuiNEstPasUneImage_refuse() {
+        annonceDeMarie(StatutAnnonce.PUBLIEE);
+        byte[] texte = "<script>alert(1)</script>".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        assertThatThrownBy(() -> service.ajouterPhoto(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, texte))
+                .isInstanceOf(PhotoInvalideException.class);
+        verify(depotPhoto, never()).save(any());
+    }
+
+    @Test
+    void ajouterPhoto_auDelaDeLaTailleMaximale_refusee() {
+        annonceDeMarie(StatutAnnonce.PUBLIEE);
+        byte[] grosse = java.util.Arrays.copyOf(JPEG, Photo.TAILLE_MAX + 1);
+
+        assertThatThrownBy(() -> service.ajouterPhoto(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, grosse))
+                .isInstanceOf(PhotoTropVolumineuseException.class);
+    }
+
+    @Test
+    void ajouterPhoto_auDelaDuMaximum_regleMetier() {
+        annonceDeMarieAvecPhotos();
+        for (int i = 0; i < Annonce.MAX_PHOTOS; i++) {
+            service.ajouterPhoto(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, JPEG);
+        }
+
+        assertThatThrownBy(() -> service.ajouterPhoto(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, JPEG))
+                .isInstanceOf(RegleMetierException.class)
+                .hasMessageContaining(String.valueOf(Annonce.MAX_PHOTOS));
+    }
+
+    @Test
+    void retirerPhoto_inconnue_idempotent() {
+        Annonce annonce = annonceDeMarie(StatutAnnonce.PUBLIEE);
+        Photo photo = avecId(annonce.ajouterPhoto(FormatPhoto.PNG, 10, MAINTENANT), 7L);
+
+        service.retirerPhoto(ID_ANNONCE, marie.getId(), 999L);
+        assertThat(annonce.getPhotos()).containsExactly(photo);
+
+        service.retirerPhoto(ID_ANNONCE, marie.getId(), 7L);
+        service.retirerPhoto(ID_ANNONCE, marie.getId(), 7L);
+        assertThat(annonce.getPhotos()).isEmpty();
     }
 }

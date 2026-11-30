@@ -70,6 +70,30 @@ class JeuDeDonneesDevTest {
     }
 
     @Test
+    void jeuDeDonnees_photos_uneParAnnonceSaufLaPoussette_octetsCompletsEtJpeg() {
+        assertThat(compter("select count(*) from photo")).isEqualTo(27);
+        assertThat(compter("select count(*) from photo_contenu")).isEqualTo(27);
+        assertThat(compter("""
+                select count(*) from annonce a
+                where not exists (select 1 from photo p where p.annonce_id = a.id)
+                """)).isEqualTo(compter("select count(*) from annonce") - 27);
+        assertThat(compter("""
+                select count(*) from photo p join annonce a on a.id = p.annonce_id where a.titre = 'Poussette canne'
+                """)).isZero();
+        // Taille déclarée = octets réellement chargés, et signature JPEG (FF D8 FF) en tête.
+        assertThat(compter("""
+                select count(*) from photo p join photo_contenu c on c.photo_id = p.id
+                where p.taille <> octet_length(c.octets) or p.taille > 2097152
+                """)).isZero();
+        byte[] octets = jdbc.queryForObject("select octets from photo_contenu fetch first 1 rows only", byte[].class);
+        assertThat(octets).startsWith((byte) 0xFF, (byte) 0xD8, (byte) 0xFF);
+        // La table de travail de la migration ne subsiste pas.
+        assertThat(compter("""
+                select count(*) from information_schema.tables where lower(table_name) = 'photo_demo'
+                """)).isZero();
+    }
+
+    @Test
     void jeuDeDonnees_identitesPasEcrasees_insertionPossible() {
         jdbc.update("""
                 insert into mot_cle (libelle) values ('nouveau-mot-cle')

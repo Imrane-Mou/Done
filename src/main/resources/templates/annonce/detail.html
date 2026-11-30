@@ -12,6 +12,23 @@
         <h1 th:text="${annonce.titre}">Titre</h1>
         <p class="pastille" th:if="${annonce.statut.name() != 'PUBLIEE'}" th:text="${annonce.statut.libelle}">Réservée</p>
 
+        <!-- Photos : la principale en grand ; chaque vignette ouvre l'image en taille réelle. -->
+        <div class="galerie" th:unless="${annonce.photos.isEmpty()}">
+            <a th:href="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${annonce.photoPrincipale()})}">
+                <img class="photo-principale"
+                     th:src="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${annonce.photoPrincipale()})}"
+                     th:alt="|Photo de l'objet : ${annonce.titre}|" alt="Photo de l'objet">
+            </a>
+            <ul class="vignettes" th:if="${annonce.photos.size() > 1}" aria-label="Autres photos">
+                <li th:each="photo, etat : ${annonce.photos}" th:unless="${etat.first}">
+                    <a th:href="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}">
+                        <img th:src="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}" loading="lazy"
+                             th:alt="|Photo ${etat.count} de l'objet|" alt="Autre photo">
+                    </a>
+                </li>
+            </ul>
+        </div>
+
         <dl class="caracteristiques">
             <dt>État</dt>
             <dd th:text="${annonce.etatLibelle}">Bon état</dd>
@@ -75,6 +92,30 @@
             <input type="hidden" name="_method" value="DELETE">
             <input type="hidden" name="_etag" th:value="${etag}">
             <button type="submit" class="bouton danger">Retirer l'annonce</button>
+        </form>
+    </section>
+
+    <!-- Photos du donneur : POST multipart / DELETE sur /annonces/{id}/photos, comme l'API. -->
+    <section class="actions photos" th:if="${estDonneur}" aria-labelledby="titre-photos">
+        <h2 id="titre-photos">Photos <small th:text="|${annonce.photos.size()} sur ${maxPhotos}|">0 sur 6</small></h2>
+        <ul class="vignettes" th:unless="${annonce.photos.isEmpty()}">
+            <li th:each="photo, etat : ${annonce.photos}">
+                <img th:src="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}" loading="lazy"
+                     th:alt="${etat.first} ? 'Photo principale' : |Photo ${etat.count}|" alt="Photo">
+                <form th:action="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}" method="post">
+                    <input type="hidden" name="_method" value="DELETE">
+                    <button type="submit" class="bouton danger petit">Supprimer</button>
+                </form>
+            </li>
+        </ul>
+        <!-- Jeton CSRF aussi dans l'URL : si la photo dépasse la taille admise, le corps
+             multipart n'est pas lu et le champ caché serait perdu (403 au lieu de 413). -->
+        <form th:if="${annonce.photos.size() < maxPhotos}" method="post" enctype="multipart/form-data"
+              th:action="@{/annonces/{id}/photos(id=${annonce.id},_csrf=${_csrf.token})}" class="envoi-photo">
+            <label for="photo">Ajouter une photo <small>(JPEG, PNG ou WebP, 2 Mo au plus ; la première est la
+                photo principale)</small></label>
+            <input type="file" id="photo" name="photo" accept="image/jpeg,image/png,image/webp" required>
+            <button type="submit" class="bouton secondaire">Envoyer la photo</button>
         </form>
     </section>
 </div>

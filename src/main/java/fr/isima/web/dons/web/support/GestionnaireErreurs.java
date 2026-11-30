@@ -3,6 +3,8 @@ package fr.isima.web.dons.web.support;
 import fr.isima.web.dons.domaine.RegleMetierException;
 import fr.isima.web.dons.domaine.TransitionInterditeException;
 import fr.isima.web.dons.service.DoublonException;
+import fr.isima.web.dons.service.PhotoInvalideException;
+import fr.isima.web.dons.service.PhotoTropVolumineuseException;
 import fr.isima.web.dons.service.RessourceIntrouvableException;
 import fr.isima.web.dons.service.VersionPerimeeException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import java.io.IOException;
@@ -87,6 +90,20 @@ public class GestionnaireErreurs extends ResponseEntityExceptionHandler {
                 Map.of(), requete, reponse);
     }
 
+    @ExceptionHandler(PhotoInvalideException.class)
+    public ResponseEntity<Object> photoInvalide(PhotoInvalideException e, HttpServletRequest requete,
+                                                HttpServletResponse reponse) throws IOException {
+        return repondre(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "photo-invalide", "Photo non reconnue", e.getMessage(),
+                Map.of(), requete, reponse);
+    }
+
+    @ExceptionHandler(PhotoTropVolumineuseException.class)
+    public ResponseEntity<Object> photoTropVolumineuse(PhotoTropVolumineuseException e, HttpServletRequest requete,
+                                                       HttpServletResponse reponse) throws IOException {
+        return repondre(HttpStatus.PAYLOAD_TOO_LARGE, "trop-volumineux", "Contenu trop volumineux", e.getMessage(),
+                Map.of(), requete, reponse);
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Object> doublon(DataIntegrityViolationException e, HttpServletRequest requete,
                                           HttpServletResponse reponse) throws IOException {
@@ -124,6 +141,10 @@ public class GestionnaireErreurs extends ResponseEntityExceptionHandler {
             proprietes.put("erreurs", erreursDeChamps(erreurs));
             detail = "La requête contient des données invalides : voir « erreurs ».";
         }
+        if (e instanceof MaxUploadSizeExceededException) {
+            // Formulaire multipart refusé avant le contrôleur (spring.servlet.multipart.max-file-size).
+            detail = PhotoTropVolumineuseException.MESSAGE;
+        }
         if (e instanceof HttpMediaTypeNotAcceptableException nonAcceptable) {
             detail = "Aucune représentation ne correspond à l'en-tête Accept. Représentations disponibles : "
                      + nonAcceptable.getSupportedMediaTypes().stream().map(MediaType::toString)
@@ -146,6 +167,7 @@ public class GestionnaireErreurs extends ResponseEntityExceptionHandler {
             case METHOD_NOT_ALLOWED -> "methode-non-autorisee";
             case NOT_ACCEPTABLE -> "representation-indisponible";
             case UNSUPPORTED_MEDIA_TYPE -> "type-non-supporte";
+            case PAYLOAD_TOO_LARGE -> "trop-volumineux";
             case PRECONDITION_REQUIRED -> "precondition-requise";
             default -> "erreur-" + statut.value();
         };
@@ -161,6 +183,7 @@ public class GestionnaireErreurs extends ResponseEntityExceptionHandler {
             case METHOD_NOT_ALLOWED -> "Méthode non autorisée";
             case NOT_ACCEPTABLE -> "Représentation indisponible";
             case UNSUPPORTED_MEDIA_TYPE -> "Type de contenu non pris en charge";
+            case PAYLOAD_TOO_LARGE -> "Contenu trop volumineux";
             case PRECONDITION_REQUIRED -> "Précondition requise";
             default -> statut.getReasonPhrase();
         };

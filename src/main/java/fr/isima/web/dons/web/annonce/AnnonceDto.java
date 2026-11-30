@@ -1,15 +1,18 @@
 package fr.isima.web.dons.web.annonce;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.MotCle;
+import fr.isima.web.dons.domaine.Photo;
 import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.web.support.ZoneDto;
 import org.springframework.hateoas.server.core.Relation;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
@@ -34,7 +37,13 @@ public record AnnonceDto(
         String donneurNomAffichage,
         Long lotId,
         /* null si l'appelant est anonyme */
-        Boolean enFavori
+        Boolean enFavori,
+        /*
+         * Identifiants des photos, la principale en tête : réservés aux vues HTML. Les
+         * clients d'API suivent les liens « photo » (URL et type de média), sans
+         * construire d'URL eux-mêmes.
+         */
+        @JsonIgnore List<Long> photos
 ) {
 
     public static AnnonceDto de(Annonce annonce, Boolean enFavori) {
@@ -55,6 +64,13 @@ public record AnnonceDto(
                 annonce.getDonneur().getPseudo(),
                 annonce.getDonneur().getNomAffichage(),
                 annonce.getLot() == null ? null : annonce.getLot().getId(),
-                enFavori);
+                enFavori,
+                annonce.getPhotos().stream().map(Photo::getId).toList());
+    }
+
+    /** Photo principale, {@code null} si l'annonce n'en a pas. */
+    @JsonIgnore
+    public Long photoPrincipale() {
+        return photos.isEmpty() ? null : photos.getFirst();
     }
 }

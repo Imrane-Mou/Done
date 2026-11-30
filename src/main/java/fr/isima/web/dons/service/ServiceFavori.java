@@ -46,14 +46,14 @@ public class ServiceFavori {
 
     public Page<Favori> lister(Long utilisateurId, Pageable pagination) {
         Page<Favori> page = depot.findConsultables(utilisateurId, pagination);
-        page.forEach(f -> f.getAnnonce().getMotsCles().size());
+        page.forEach(f -> ServiceAnnonce.initialiser(f.getAnnonce()));
         return page;
     }
 
     /** @throws RessourceIntrouvableException si l'annonce n'est pas en favori */
     public Favori consulter(Long utilisateurId, Long annonceId) {
         Optional<Favori> favori = depot.findById(new FavoriId(utilisateurId, annonceId));
-        favori.ifPresent(f -> f.getAnnonce().getTitre());
+        favori.ifPresent(f -> ServiceAnnonce.initialiser(f.getAnnonce()));
         return favori.orElseThrow(() -> RessourceIntrouvableException.de("Favori", annonceId));
     }
 

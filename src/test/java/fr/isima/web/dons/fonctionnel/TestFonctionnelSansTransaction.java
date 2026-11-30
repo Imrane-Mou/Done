@@ -21,7 +21,8 @@ public abstract class TestFonctionnelSansTransaction extends TestFonctionnelBase
     /** Ordre compatible avec les clés étrangères ; les mots-clés de référence sont conservés. */
     private static final String[] TABLES = {
             "notification", "message", "conversation", "favori", "recherche_mot_cle", "recherche_etat",
-            "recherche_sauvegardee", "annonce_mot_cle", "annonce", "lot", "utilisateur_role", "utilisateur"
+            "recherche_sauvegardee", "annonce_mot_cle", "photo_contenu", "photo", "annonce", "lot",
+            "utilisateur_role", "utilisateur"
     };
 
     @Autowired

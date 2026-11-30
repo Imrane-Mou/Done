@@ -1,6 +1,7 @@
 package fr.isima.web.dons.domaine;
 
 import jakarta.persistence.AttributeOverride;
+import jakarta.persistence.CascadeType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;
@@ -12,6 +13,8 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.JoinTable;
 import jakarta.persistence.ManyToMany;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -22,9 +25,11 @@ import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
@@ -40,6 +45,7 @@ import java.util.Set;
 public class Annonce extends EntiteBase {
 
     public static final int MAX_MOTS_CLES = 10;
+    public static final int MAX_PHOTOS = 6;
 
     @NotBlank
     @Size(min = 5, max = 120)
@@ -100,6 +106,18 @@ public class Annonce extends EntiteBase {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "lot_id")
     private Lot lot;
+
+    /**
+     * Photos, la première étant la photo principale. Collection <b>possédée</b> par
+     * l'annonce (association unidirectionnelle) : ajouter ou retirer une photo
+     * incrémente {@code version} et met à jour {@code dateModification}, donc l'ETag
+     * et le {@code Last-Modified} de l'annonce changent avec ses photos.
+     */
+    @Size(max = MAX_PHOTOS)
+    @OneToMany(cascade = CascadeType.ALL, orphanRemoval = true)
+    @JoinColumn(name = "annonce_id", nullable = false, updatable = false)
+    @OrderBy("id")
+    private List<Photo> photos = new ArrayList<>();
 
     /** Réservé à JPA. */
     protected Annonce() {
@@ -163,6 +181,25 @@ public class Annonce extends EntiteBase {
     public void retirerMotCle(String libelle) {
         String normalise = MotCle.normaliser(libelle);
         motsCles.removeIf(m -> m.getLibelle().equals(normalise));
+    }
+
+    /**
+     * Ajoute une photo en dernière position.
+     *
+     * @throws RegleMetierException si l'annonce a déjà {@value #MAX_PHOTOS} photos
+     */
+    public Photo ajouterPhoto(FormatPhoto format, int taille, Instant maintenant) {
+        if (photos.size() >= MAX_PHOTOS) {
+            throw new RegleMetierException("Une annonce porte au plus " + MAX_PHOTOS + " photos");
+        }
+        Photo photo = new Photo(format, taille, maintenant);
+        photos.add(photo);
+        return photo;
+    }
+
+    /** Retrait idempotent d'une photo (ses octets sont supprimés avec elle). */
+    public void retirerPhoto(Long photoId) {
+        photos.removeIf(photo -> photo.getId() != null && photo.getId().equals(photoId));
     }
 
     private static void verifierNombreMotsCles(int nombre) {
@@ -236,5 +273,9 @@ public class Annonce extends EntiteBase {
 
     public Lot getLot() {
         return lot;
+    }
+
+    public List<Photo> getPhotos() {
+        return Collections.unmodifiableList(photos);
     }
 }

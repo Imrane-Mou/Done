@@ -74,7 +74,7 @@ public class ServiceLot {
     public List<Annonce> annoncesRattachables(Long appelantId) {
         List<Annonce> annonces = depotAnnonce.findByDonneurIdAndLotIsNullAndStatutInOrderByTitreAsc(appelantId,
                 EnumSet.of(StatutAnnonce.BROUILLON, StatutAnnonce.PUBLIEE, StatutAnnonce.RESERVEE));
-        annonces.forEach(a -> a.getMotsCles().size());
+        annonces.forEach(ServiceAnnonce::initialiser);
         return annonces;
     }
 
@@ -166,7 +166,7 @@ public class ServiceLot {
         lot.getDonneur().getPseudo();
         lot.getAnnonces().forEach(a -> {
             a.getDonneur().getPseudo();
-            a.getMotsCles().size();
+            ServiceAnnonce.initialiser(a);
         });
         return lot;
     }

@@ -104,6 +104,22 @@ public final class TypesMedias {
         }
     }
 
+    /**
+     * Vrai si {@code Accept} admet {@code type} (absent : tout est admis). La plage la
+     * plus spécifique l'emporte : {@code image/png;q=0, *}{@code /*} refuse le PNG.
+     */
+    public static boolean accepte(HttpServletRequest requete, MediaType type) {
+        String accept = requete.getHeader(HttpHeaders.ACCEPT);
+        if (accept == null || accept.isBlank()) {
+            return true;
+        }
+        try {
+            return qualite(MediaType.parseMediaTypes(accept), type) > 0;
+        } catch (InvalidMediaTypeException e) {
+            return true;
+        }
+    }
+
     public static boolean estJson(String typeContenu) {
         try {
             MediaType type = MediaType.parseMediaType(typeContenu);

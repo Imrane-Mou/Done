@@ -213,4 +213,13 @@ public final class Conditionnel {
         }
         return VersionAttendue.parmi(versions);
     }
+
+    /**
+     * Écriture qui ne peut écraser aucune donnée (ajout d'une photo, par exemple) :
+     * {@code If-Match} est facultatif, mais vérifié s'il est présent ({@code 412}).
+     */
+    public static VersionAttendue versionAttendueFacultative(HttpServletRequest requete, String type, Long id) {
+        return requete.getHeader(HttpHeaders.IF_MATCH) == null
+                ? VersionAttendue.QUELCONQUE : versionAttendue(requete, type, id);
+    }
 }
