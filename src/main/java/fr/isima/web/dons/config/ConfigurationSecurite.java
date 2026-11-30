@@ -26,6 +26,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.savedrequest.NullRequestCache;
@@ -100,6 +101,11 @@ public class ConfigurationSecurite {
                 .requestCache(c -> c.requestCache(new NullRequestCache()))
                 .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        // Authentification par jeton : chaque requête « s'authentifie », ce qui
+                        // déclencherait le renouvellement du jeton CSRF à CHAQUE requête (image,
+                        // feuille de style…) et invaliderait les formulaires déjà affichés. Il
+                        // n'est renouvelé qu'à la connexion et à la déconnexion (ControleurJeton).
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
                         .ignoringRequestMatchers(ControleurJeton.MATCHER_BEARER, ControleurJeton.MATCHER_JSON,
                                 ControleurJeton.MATCHER_SANS_JETON))
                 .cors(Customizer.withDefaults())

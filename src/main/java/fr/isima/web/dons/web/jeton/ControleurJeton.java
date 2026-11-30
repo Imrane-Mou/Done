@@ -13,6 +13,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -69,6 +70,9 @@ public class ControleurJeton {
                     && !("POST".equals(requete.getMethod())
                          && "/jetons".equals(requete.getRequestURI().substring(requete.getContextPath().length())));
 
+    /** Nom du cookie de {@code CookieCsrfTokenRepository}. */
+    static final String COOKIE_CSRF = "XSRF-TOKEN";
+
     private final AuthenticationManager gestionnaireAuthentification;
     private final ServiceJeton serviceJeton;
     private final CookieJeton cookieJeton;
@@ -112,6 +116,7 @@ public class ControleurJeton {
         String destination = Optional.ofNullable(cheminLocal(retour)).orElse("/moi");
         return voirAutre(URI.create(ServletUriComponentsBuilder.fromCurrentContextPath().toUriString() + destination))
                 .header(HttpHeaders.SET_COOKIE, cookieJeton.creer(jeton, serviceJeton.getDuree(), requete))
+                .header(HttpHeaders.SET_COOKIE, expirerJetonCsrf(requete))
                 .build();
     }
 
@@ -122,7 +127,9 @@ public class ControleurJeton {
                 ? voirAutre(ServletUriComponentsBuilder.fromCurrentContextPath().path("/")
                         .queryParam("message", "deconnexion").build().toUri())
                 : ResponseEntity.status(HttpStatus.NO_CONTENT).cacheControl(CacheControl.noStore());
-        return reponse.header(HttpHeaders.SET_COOKIE, cookieJeton.expirer(requete)).build();
+        return reponse.header(HttpHeaders.SET_COOKIE, cookieJeton.expirer(requete))
+                .header(HttpHeaders.SET_COOKIE, expirerJetonCsrf(requete))
+                .build();
     }
 
     /** Affordance HTML : formulaire de connexion (il poste sur {@code /jetons}). */
@@ -149,7 +156,19 @@ public class ControleurJeton {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, cookieJeton.creer(jeton, serviceJeton.getDuree(), requete))
+                .header(HttpHeaders.SET_COOKIE, expirerJetonCsrf(requete))
                 .body(new ReponseJeton(jeton, serviceJeton.expirationDe(jeton)));
+    }
+
+    /**
+     * Le jeton CSRF change à la connexion et à la déconnexion (et seulement là : cf.
+     * {@code ConfigurationSecurite}) : son cookie est expiré, la page suivante en pose
+     * un nouveau. Un jeton connu avant la connexion ne sert donc plus après.
+     * Même nom et même chemin que ceux de {@code CookieCsrfTokenRepository}.
+     */
+    static String expirerJetonCsrf(HttpServletRequest requete) {
+        String chemin = requete.getContextPath().isEmpty() ? "/" : requete.getContextPath();
+        return ResponseCookie.from(COOKIE_CSRF, "").path(chemin).maxAge(0).build().toString();
     }
 
     private static ResponseEntity<ProblemDetail> refus(HttpServletRequest requete) {

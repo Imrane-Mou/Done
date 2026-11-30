@@ -105,6 +105,33 @@ class AuthentificationTest extends TestFonctionnelBase {
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, startsWith("jeton=")));
     }
 
+    /**
+     * Le jeton CSRF est renouvelé à la connexion et à la déconnexion (cookie expiré), et
+     * seulement là : une requête authentifiée ordinaire ne le touche pas.
+     */
+    @Test
+    void jetonCsrf_renouveleALaConnexionEtALaDeconnexion_pasAChaqueRequete() throws Exception {
+        MvcResult connexion = mvc.perform(post("/jetons").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("pseudo", "marie").param("motDePasse", FabriqueDonnees.MOT_DE_PASSE))
+                .andExpect(status().isSeeOther()).andReturn();
+        assertThat(connexion.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anySatisfy(c -> assertThat(c).startsWith(Csrf.COOKIE + "=;").contains("Max-Age=0"));
+
+        Cookie jeton = new Cookie("jeton", jetonPour("marie"));
+        Cookie xsrf = new Cookie(Csrf.COOKIE, "jeton-csrf-courant");
+        for (String url : new String[]{PROTEGEE, "/annonces", "/css/style.css"}) {
+            MvcResult lecture = mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(jeton, xsrf)).andReturn();
+            assertThat(lecture.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                    .as(url).noneSatisfy(c -> assertThat(c).startsWith(Csrf.COOKIE + "="));
+        }
+
+        MvcResult deconnexion = mvc.perform(delete("/jetons").header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                .andExpect(status().isNoContent()).andReturn();
+        assertThat(deconnexion.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anySatisfy(c -> assertThat(c).startsWith(Csrf.COOKIE + "=;").contains("Max-Age=0"));
+    }
+
     @Test
     void postJetons_formulaireAvecRetourLocal_redirigeVersRetour() throws Exception {
         mvc.perform(post("/jetons").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
