@@ -172,6 +172,34 @@ curl -i -X POST -H "Authorization: Bearer $JETON" -H 'Content-Type: application/
      -d '{"annonceId":14}' http://localhost:8080/conversations
 ```
 
+### Photos des annonces
+
+Chaque annonce porte jusqu'à **6 photos** (JPEG, PNG ou WebP, **2 Mo** au plus), la
+première étant la photo principale. Le format est vérifié sur les octets eux-mêmes,
+pas sur le type déclaré. Dans l'interface HTML, le donneur les ajoute et les retire
+depuis la page de l'annonce.
+
+```bash
+# Ajouter une photo : le corps est l'image (201 + Location de l'image)
+curl -i -X POST -H "Authorization: Bearer $JETON" -H 'Content-Type: image/jpeg' \
+     --data-binary @velo.jpg http://localhost:8080/annonces/1/photos
+
+# Liens « photo » (un par image, avec son type) et « photos » dans la représentation HAL
+curl -s -H 'Accept: application/hal+json' http://localhost:8080/annonces/1
+
+# L'image : immuable, donc cache long (public, max-age=86400, immutable) et 304 sur If-None-Match
+curl -sI http://localhost:8080/annonces/1/photos/1
+
+# Retrait (idempotent, 204)
+curl -i -X DELETE -H "Authorization: Bearer $JETON" http://localhost:8080/annonces/1/photos/1
+```
+
+Les octets sont stockés **en base** (table `photo_contenu`), jamais sur le disque
+d'une instance : toutes les instances servent les mêmes photos, sans stockage
+partagé. Les photos du jeu de démonstration viennent de Wikimedia Commons, sous
+licence libre ; leurs crédits sont dans
+[`src/main/resources/db/demo-photos/CREDITS.md`](src/main/resources/db/demo-photos/CREDITS.md).
+
 ---
 
 ## Passage en production (PostgreSQL)
@@ -217,7 +245,7 @@ les en-têtes de l'application et n'est jamais utilisé pour une requête authen
 ## Tests
 
 ```bash
-./scripts/test.sh      # 413 tests ; rapport de couverture : target/site/jacoco/index.html
+./scripts/test.sh      # 450 tests ; rapport de couverture : target/site/jacoco/index.html
 ```
 
 | Niveau | Paquetage | Exemples |
@@ -243,8 +271,9 @@ src/main/java/fr/isima/web/dons/
 ├── securite/    jeton signé HMAC-SHA256, filtre, point d'entrée et refus négociés
 └── web/         un contrôleur par ressource (HTML + HAL), assembleurs, erreurs RFC 9457
 src/main/resources/
-├── db/migration/          V1 schéma, V2 mots-clés (tous profils)
-├── db/migration-dev/      V900 jeu de démonstration (profil dev)
+├── db/migration/          V1 schéma, V2 mots-clés, V3 photos (tous profils)
+├── db/migration-dev/      V900 jeu de démonstration, V901 ses photos (profil dev)
+├── db/demo-photos/        photos du jeu de démonstration et leurs crédits
 └── templates/, static/    vues Thymeleaf, une feuille de style
 ```
 

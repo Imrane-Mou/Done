@@ -1,4 +1,5 @@
 % Modèle de données : entités et cardinalités (grille : 4 colonnes, 3 rangées)
+% PHOTO est en bas à droite, sous MOT_CLE.
 \begin{tikzpicture}[
     font=\footnotesize,
     entite/.style={draw, rounded corners=2pt, fill=blue!5, align=left, inner sep=4pt,
@@ -27,6 +28,8 @@
     {\textbf{MESSAGE}\\contenu, dateEnvoi, lu};
   \node[entite] (conversation) at (8.8,-6.6)
     {\textbf{CONVERSATION}\\annonce \textbf{ou} lot (CHECK)\\initiateur, destinataire};
+  \node[entite] (photo) at (14.2,-6.6)
+    {\textbf{PHOTO}\\format, taille, dateAjout\\octets : photo\_contenu};
 
   % liens horizontaux
   \draw[lien] (utilisateur) -- node[card, pos=0.2]{1} node[card, pos=0.8]{0..*}
@@ -51,5 +54,7 @@
   \draw[lien] (utilisateur.south west) -- node[card, pos=0.12]{1} node[card, pos=0.88]{0..*}
       node[role, sloped, above=2pt, pos=0.5]{reçoit} (notification.north east);
   \draw[lien] (lot.east) -- ++(1.2,0) |- node[card, pos=0.06]{0..1} node[card, pos=0.94]{0..*}
-      node[role, right=2pt, pos=0.62]{porte sur} (conversation.east);
+      node[role, right=2pt, pos=0.12]{porte sur} (conversation.east);
+  \draw[lien] (annonce.south east) -- node[card, pos=0.07]{1} node[card, pos=0.85]{0..6}
+      node[role, sloped, above=1pt, pos=0.31]{illustre} (photo.north west);
 \end{tikzpicture}
