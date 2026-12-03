@@ -70,6 +70,63 @@ public class ClientDons {
                 page.path("page").path("number").asInt());
     }
 
+    /**
+     * Publie une annonce. Le serveur décrit lui-même l'écriture possible dans le modèle HAL-FORMS de la
+     * collection (adresse, champs obligatoires, valeurs permises), qui n'existe que pour un utilisateur
+     * connecté : le client le respecte avant d'envoyer quoi que ce soit.
+     */
+    public Annonce publier(Map<String, Object> champs) {
+        JsonNode collection = lire(URI.create(lien(lire(racine), "annonces")));
+        JsonNode modele = collection.path("_templates").path("default");
+        if (modele.isMissingNode()) {
+            throw new ErreurApi(0, "Le serveur ne propose pas la création d'annonce : connectez-vous d'abord");
+        }
+        verifier(modele.path("properties"), champs);
+        String corps;
+        try {
+            corps = json.writeValueAsString(champs);
+        } catch (IOException e) {
+            throw new ErreurApi("Annonce illisible", e);
+        }
+        HttpRequest requete = requete(URI.create(modele.path("target").asText()))
+                .header("Content-Type", modele.path("contentType").asText("application/json"))
+                .POST(HttpRequest.BodyPublishers.ofString(corps)).build();
+        return annonce(lire(requete));
+    }
+
+    /** Champs obligatoires présents et valeurs dans les options du modèle ; toutes les anomalies sont signalées. */
+    private static void verifier(JsonNode proprietes, Map<String, Object> champs) {
+        List<String> manquants = new ArrayList<>();
+        List<String> invalides = new ArrayList<>();
+        for (JsonNode propriete : proprietes) {
+            String nom = propriete.path("name").asText();
+            Object valeur = champs.get(nom);
+            boolean vide = valeur == null || valeur.toString().isBlank();
+            if (vide && propriete.path("required").asBoolean()) {
+                manquants.add(nom);
+            }
+            JsonNode options = propriete.path("options").path("inline");
+            if (!vide && options.isArray() && !options.isEmpty()) {
+                List<String> permises = new ArrayList<>();
+                options.forEach(option -> permises.add(option.asText()));
+                if (!permises.contains(valeur.toString())) {
+                    invalides.add("« " + nom + " » = " + valeur + " (valeurs permises : "
+                            + String.join(", ", permises) + ")");
+                }
+            }
+        }
+        List<String> problemes = new ArrayList<>();
+        if (!manquants.isEmpty()) {
+            problemes.add("champs obligatoires manquants : " + String.join(", ", manquants));
+        }
+        if (!invalides.isEmpty()) {
+            problemes.add("valeurs invalides : " + String.join(" ; ", invalides));
+        }
+        if (!problemes.isEmpty()) {
+            throw new ErreurApi(0, "Annonce incomplète – " + String.join(" – ", problemes));
+        }
+    }
+
     private static Annonce annonce(JsonNode noeud) {
         List<String> motsCles = new ArrayList<>();
         noeud.path("motsCles").forEach(mot -> motsCles.add(mot.asText()));
