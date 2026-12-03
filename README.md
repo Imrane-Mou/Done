@@ -218,6 +218,21 @@ d'environnement :
 | `CLE_SECRETE` | clé de signature des jetons (≥ 32 octets, **identique sur toutes les instances**) — obligatoire : l'application refuse de démarrer avec la clé de développement |
 | `PORT`, `CONTEXTE` | port d'écoute (défaut 8080), préfixe de contexte éventuel |
 | `APP_NOTIFICATIONS_RATTRAPAGE_ACTIF=true` | rattrapage des notifications — sur **une seule** instance |
+| `APP_NOTIFICATIONS_EMAIL_ACTIF=true` | envoie aussi chaque notification **par courriel** (désactivé par défaut : journal seulement) |
+| `APP_NOTIFICATIONS_EMAIL_EXPEDITEUR`, `APP_NOTIFICATIONS_EMAIL_URL_BASE` | adresse d'expédition et adresse publique de l'application (liens du courriel) — obligatoires si le courriel est actif |
+| `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | serveur SMTP (propriétés standard `spring.mail.*`) |
+
+### Notifications par courriel
+
+Chaque notification (nouvelle annonce correspondant à une recherche sauvegardée, nouveau
+message) est **toujours enregistrée** et consultable sur `/moi/notifications`. Avec
+`APP_NOTIFICATIONS_EMAIL_ACTIF=true`, un courriel en texte brut est en plus envoyé au
+destinataire, avec un lien vers l'annonce ou la conversation. L'interrupteur de
+notifications du compte et celui de la recherche restent respectés.
+
+Une panne du serveur SMTP est journalisée mais n'annule ni la publication ni la
+notification. L'application refuse de démarrer si le courriel est actif sans adresse
+d'expédition, sans adresse publique ou sans serveur SMTP.
 
 ```bash
 createdb dons

@@ -100,8 +100,51 @@ public class ProprietesApplication implements EnvironmentAware {
         @Valid
         private final Rattrapage rattrapage = new Rattrapage();
 
+        private final Email email = new Email();
+
         public Rattrapage getRattrapage() {
             return rattrapage;
+        }
+
+        public Email getEmail() {
+            return email;
+        }
+    }
+
+    /** Envoi des notifications par courriel (SMTP : {@code spring.mail.*}). Désactivé par défaut. */
+    public static class Email {
+
+        /** Vrai pour envoyer un courriel en plus de la notification enregistrée. */
+        private boolean actif;
+
+        /** Adresse d'expédition ({@code From}). Obligatoire si {@code actif}. */
+        private String expediteur;
+
+        /** Adresse publique de l'application, base des liens du courriel. Obligatoire si {@code actif}. */
+        private String urlBase;
+
+        public boolean isActif() {
+            return actif;
+        }
+
+        public void setActif(boolean actif) {
+            this.actif = actif;
+        }
+
+        public String getExpediteur() {
+            return expediteur;
+        }
+
+        public void setExpediteur(String expediteur) {
+            this.expediteur = expediteur;
+        }
+
+        public String getUrlBase() {
+            return urlBase;
+        }
+
+        public void setUrlBase(String urlBase) {
+            this.urlBase = urlBase;
         }
     }
 

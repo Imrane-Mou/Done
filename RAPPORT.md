@@ -558,8 +558,12 @@ descend sous 80 % des lignes ; le plus bas est `web.lot`, à 82,8 %.
   (type S3, URL pré-signées), les métadonnées et l'URL `/annonces/{id}/photos/{id}`
   restant inchangées. Il manque aussi des vignettes : les listes affichent l'image
   d'origine, réduite par le navigateur, et l'ordre des photos ne se modifie pas.
-- **Courriels** : l'interface `ExpediteurNotification` est en place ; l'implémentation
-  actuelle se contente de journaliser.
+- **Courriels** : `ExpediteurEmail` (Spring Mail, texte brut, lien absolu vers la ressource)
+  est activé par `app.notifications.email.actif` ; par défaut, `ExpediteurJournal` se
+  contente de journaliser. L'envoi a lieu dans la transaction de notification : une panne
+  SMTP est journalisée sans l'annuler. À plus grande échelle, il faudrait l'envoyer de
+  façon asynchrone après validation (file de messages ou outbox) avec reprises, pour ne
+  pas retenir une connexion à la base pendant l'appel au serveur de courrier.
 - **Temps réel** : flux SSE sur `/moi/notifications/flux`.
 - **Modération** : signalement, modération, évaluation des donneurs.
 - **Recherche plein texte** : index GIN `to_tsvector` sous PostgreSQL (déjà rédigé,
