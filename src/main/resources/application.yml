@@ -74,3 +74,9 @@ app:
     rattrapage:
       actif: false
       periode: PT5M
+    # Courriel en plus de la notification enregistrée ; serveur SMTP dans spring.mail.*
+    # (variables SPRING_MAIL_HOST, SPRING_MAIL_PORT, SPRING_MAIL_USERNAME, SPRING_MAIL_PASSWORD).
+    email:
+      actif: false
+      expediteur:
+      url-base:
