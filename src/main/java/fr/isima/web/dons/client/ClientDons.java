@@ -8,6 +8,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,8 +28,34 @@ public class ClientDons {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final ObjectMapper json = new ObjectMapper();
 
+    private Jeton jeton;
+
     public ClientDons(URI racine) {
         this.racine = racine;
+    }
+
+    /** Présente désormais ce jeton (obtenu par {@link #connecter} lors d'une exécution précédente, par exemple). */
+    public void utiliserJeton(Jeton jeton) {
+        this.jeton = jeton;
+    }
+
+    /**
+     * Authentification : suit le lien {@code jetons} de la racine, y envoie le pseudo et le mot de passe
+     * et retient le jeton reçu, présenté ensuite à chaque requête.
+     */
+    public Jeton connecter(String pseudo, String motDePasse) {
+        URI uri = URI.create(lien(lire(racine), "jetons"));
+        String corps;
+        try {
+            corps = json.writeValueAsString(Map.of("pseudo", pseudo, "motDePasse", motDePasse));
+        } catch (IOException e) {
+            throw new ErreurApi("Identifiants illisibles", e);
+        }
+        HttpRequest requete = requete(uri).header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(corps)).build();
+        JsonNode reponse = lire(requete);
+        this.jeton = new Jeton(reponse.path("jeton").asText(), Instant.parse(reponse.path("expireLe").asText()));
+        return jeton;
     }
 
     /** Recherche d'annonces : suit le lien {@code recherche} de la racine et le développe avec les critères. */
@@ -61,7 +88,19 @@ public class ClientDons {
     }
 
     private JsonNode lire(URI uri) {
-        HttpRequest requete = HttpRequest.newBuilder(uri).header("Accept", ACCEPT).GET().build();
+        return lire(requete(uri).GET().build());
+    }
+
+    /** Début de requête : représentation acceptée et, si on est connecté, jeton en {@code Bearer}. */
+    private HttpRequest.Builder requete(URI uri) {
+        HttpRequest.Builder requete = HttpRequest.newBuilder(uri).header("Accept", ACCEPT);
+        if (jeton != null) {
+            requete.header("Authorization", "Bearer " + jeton.valeur());
+        }
+        return requete;
+    }
+
+    private JsonNode lire(HttpRequest requete) {
         HttpResponse<String> reponse = envoyer(requete);
         if (reponse.statusCode() / 100 != 2) {
             throw erreur(reponse);
@@ -69,7 +108,7 @@ public class ClientDons {
         try {
             return json.readTree(reponse.body());
         } catch (IOException e) {
-            throw new ErreurApi("Réponse illisible de " + uri, e);
+            throw new ErreurApi("Réponse illisible de " + requete.uri(), e);
         }
     }
 
