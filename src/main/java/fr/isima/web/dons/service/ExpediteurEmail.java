@@ -2,6 +2,9 @@ package fr.isima.web.dons.service;
 
 import fr.isima.web.dons.domaine.Notification;
 import fr.isima.web.dons.domaine.Utilisateur;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 
@@ -10,6 +13,8 @@ import org.springframework.mail.javamail.JavaMailSender;
  * renvoie, par un lien absolu, vers la ressource concernée (annonce ou conversation).
  */
 public class ExpediteurEmail implements ExpediteurNotification {
+
+    private static final Logger JOURNAL = LoggerFactory.getLogger(ExpediteurEmail.class);
 
     private final JavaMailSender courrier;
     private final String expediteur;
@@ -28,6 +33,11 @@ public class ExpediteurEmail implements ExpediteurNotification {
     @Override
     public void expedier(Notification notification) {
         Utilisateur destinataire = notification.getDestinataire();
+        if (destinataire.getEmail() == null || destinataire.getEmail().isBlank()) {
+            JOURNAL.warn("Notification {} sans courriel : {} n'a pas d'adresse", notification.getId(),
+                    destinataire.getPseudo());
+            return;
+        }
         SimpleMailMessage message = new SimpleMailMessage();
         message.setFrom(expediteur);
         message.setTo(destinataire.getEmail());
@@ -48,6 +58,13 @@ public class ExpediteurEmail implements ExpediteurNotification {
                         + notification.getConversation().getId() + "\n");
             }
         }
-        courrier.send(message);
+        try {
+            courrier.send(message);
+        } catch (MailException e) {
+            // La notification est déjà enregistrée et reste consultable sur /moi/notifications :
+            // une panne du serveur de courrier ne doit pas annuler la transaction appelante.
+            JOURNAL.error("Échec de l'envoi du courriel de la notification {} à {}", notification.getId(),
+                    destinataire.getPseudo(), e);
+        }
     }
 }

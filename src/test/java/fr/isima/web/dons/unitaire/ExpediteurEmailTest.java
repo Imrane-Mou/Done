@@ -1,7 +1,11 @@
 package fr.isima.web.dons.unitaire;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.Conversation;
@@ -20,6 +24,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -104,5 +109,21 @@ class ExpediteurEmailTest {
         assertThat(courrierEnvoye().getText())
                 .contains(URL_BASE + "/annonces/42")
                 .doesNotContain("//annonces");
+    }
+
+    @Test
+    void serveurDeCourrierIndisponible_aucuneExceptionNeRemonte() {
+        doThrow(new MailSendException("connexion refusée")).when(courrier).send(any(SimpleMailMessage.class));
+
+        assertThatCode(() -> expediteur.expedier(nouvelleAnnonce())).doesNotThrowAnyException();
+    }
+
+    @Test
+    void destinataireSansAdresse_aucunCourrierEnvoye() {
+        ReflectionTestUtils.setField(lucie, "email", null);
+
+        expediteur.expedier(nouvelleAnnonce());
+
+        verifyNoInteractions(courrier);
     }
 }
