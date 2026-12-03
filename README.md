@@ -202,6 +202,33 @@ licence libre ; leurs crédits sont dans
 
 ---
 
+## Client en ligne de commande
+
+Un second client, en Java, utilise la même API que l'interface HTML : il ne connaît que
+l'adresse racine du serveur et **découvre le reste par les liens** (`recherche`, `jetons`,
+`annonces`) et par le modèle HAL-FORMS qui décrit la création d'une annonce (adresse, champs
+obligatoires, valeurs permises). Il fonctionne sans modification si le serveur change ses URL.
+
+```bash
+./scripts/build.sh                       # construit le jar (une fois)
+./scripts/dons.sh aide                   # liste des commandes
+./scripts/dons.sh annonces --departement 63 --mots-cles velo
+./scripts/dons.sh connexion marie        # mot de passe demandé au clavier (jeton conservé)
+./scripts/dons.sh publier --titre "Lampe de chevet" --description "Lampe en laiton, abat-jour en lin"     --etat BON_ETAT --code-postal 63000 --ville Clermont-Ferrand --mode-remise MAIN_PROPRE     --mots-cles luminaire,deco           # --brouillon pour ne pas publier
+./scripts/dons.sh deconnexion
+```
+
+| Réglage | Rôle |
+|---|---|
+| `--url ADRESSE` (avant la commande) ou `DONS_URL` | serveur visé (défaut `http://localhost:8080/`) |
+| `DONS_JETON_FICHIER` | fichier du jeton (défaut `~/.dons/jeton`, lecture réservée au propriétaire sous Linux et macOS) |
+
+Codes de sortie : `0` succès, `1` erreur (serveur, réseau, annonce incomplète), `2` mauvais usage.
+Le mot de passe et le jeton ne sont jamais affichés. Code : paquetage
+`fr.isima.web.dons.client` ; tests : `ClientDonsTest`, `ClientDonsConnexionTest`,
+`ClientDonsPublicationTest`, `CliTest`, `ClientCliTest` (serveur factice aux chemins inhabituels, pour
+prouver qu'aucune URL n'est écrite en dur) et `ClientCliBoutEnBoutTest` (contre la vraie application).
+
 ## Passage en production (PostgreSQL)
 
 Le schéma est versionné par **Flyway** et écrit en **SQL portable** : les mêmes
