@@ -1,0 +1,151 @@
+package fr.isima.web.dons.config;
+
+import fr.isima.web.dons.securite.CookieJeton;
+import fr.isima.web.dons.securite.FiltreJeton;
+import fr.isima.web.dons.securite.GestionnaireAccesRefuse;
+import fr.isima.web.dons.securite.PointEntreeNegocie;
+import fr.isima.web.dons.securite.ServiceDetailsUtilisateur;
+import fr.isima.web.dons.securite.ServiceJeton;
+import fr.isima.web.dons.web.jeton.ControleurJeton;
+import jakarta.servlet.DispatcherType;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.security.servlet.PathRequest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.config.web.PathPatternRequestMatcherBuilderFactoryBean;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.savedrequest.NullRequestCache;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Chaîne de filtres de sécurité <b>sans état</b> : aucune session HTTP n'est
+ * créée ni consultée, n'importe quelle instance peut donc traiter n'importe
+ * quelle requête (pas d'affinité de session pour le répartiteur de charge).
+ * <ul>
+ *   <li>authentification par jeton signé (en-tête {@code Bearer} ou cookie) ;</li>
+ *   <li>pas de {@code formLogin} (il crée une session) ni de cache de requête ;</li>
+ *   <li>CSRF par cookie ({@code CookieCsrfTokenRepository}) pour les requêtes du
+ *       navigateur, exempté pour celles qui ne peuvent pas être forgées par un site tiers.</li>
+ * </ul>
+ */
+@Configuration(proxyBeanMethods = false)
+@EnableWebSecurity
+public class ConfigurationSecurite {
+
+    /** Chemins publics en lecture (GET et HEAD). */
+    private static final String[] LECTURE_PUBLIQUE = {
+            "/", "/annonces", "/annonces/**", "/lots", "/lots/**", "/utilisateurs/**",
+            "/mots-cles", "/zones", "/documentation", "/documentation/**", "/inscription", "/connexion",
+            "/css/**", "/favicon.ico", "/error"
+    };
+
+    /** Formulaires HTML d'écriture : réservés aux utilisateurs connectés. */
+    private static final String[] FORMULAIRES_AUTHENTIFIES = {
+            "/annonces/nouvelle", "/annonces/{id}/editer", "/lots/nouveau", "/lots/{id}/editer"
+    };
+
+    @Bean
+    PasswordEncoder encodeurMotDePasse() {
+        return new BCryptPasswordEncoder(12);
+    }
+
+    /** Correspondance des chemins par {@code PathPattern}, indépendante des servlets (console H2). */
+    @Bean
+    static PathPatternRequestMatcherBuilderFactoryBean correspondanceParMotifs() {
+        return new PathPatternRequestMatcherBuilderFactoryBean();
+    }
+
+    /** Vérifie pseudo + mot de passe (BCrypt) : {@code POST /jetons} et HTTP Basic. */
+    @Bean
+    AuthenticationManager gestionnaireAuthentification(ServiceDetailsUtilisateur serviceDetails,
+                                                       PasswordEncoder encodeur) {
+        DaoAuthenticationProvider fournisseur = new DaoAuthenticationProvider(serviceDetails);
+        fournisseur.setPasswordEncoder(encodeur);
+        return new ProviderManager(fournisseur);
+    }
+
+    @Bean
+    SecurityFilterChain chaineDeFiltres(HttpSecurity http,
+                                        ServiceJeton serviceJeton,
+                                        ServiceDetailsUtilisateur serviceDetails,
+                                        CookieJeton cookieJeton,
+                                        PointEntreeNegocie pointEntreeNegocie,
+                                        GestionnaireAccesRefuse gestionnaireAccesRefuse,
+                                        @Value("${spring.h2.console.enabled:false}") boolean consoleH2)
+            throws Exception {
+        // Instancié ici (et non déclaré comme bean) pour ne pas être enregistré une seconde
+        // fois comme filtre de servlet hors de la chaîne de sécurité.
+        FiltreJeton filtreJeton = new FiltreJeton(serviceJeton, serviceDetails, cookieJeton, pointEntreeNegocie);
+
+        http.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .requestCache(c -> c.requestCache(new NullRequestCache()))
+                .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        // Authentification par jeton : chaque requête « s'authentifie », ce qui
+                        // déclencherait le renouvellement du jeton CSRF à CHAQUE requête (image,
+                        // feuille de style…) et invaliderait les formulaires déjà affichés. Il
+                        // n'est renouvelé qu'à la connexion et à la déconnexion (ControleurJeton).
+                        .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
+                        .ignoringRequestMatchers(ControleurJeton.MATCHER_BEARER, ControleurJeton.MATCHER_JSON,
+                                ControleurJeton.MATCHER_SANS_JETON))
+                .cors(Customizer.withDefaults())
+                // Confort pour curl / CLI ; le point d'entrée négocié remplace le défi Basic.
+                .httpBasic(b -> b.authenticationEntryPoint(pointEntreeNegocie))
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable)
+                .addFilterBefore(filtreJeton, UsernamePasswordAuthenticationFilter.class)
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint(pointEntreeNegocie)
+                        .accessDeniedHandler(gestionnaireAccesRefuse))
+                .authorizeHttpRequests(a -> {
+                    a.dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.FORWARD).permitAll();
+                    if (consoleH2) {
+                        a.requestMatchers(PathRequest.toH2Console()).permitAll();
+                    }
+                    a.requestMatchers(lecture(FORMULAIRES_AUTHENTIFIES)).authenticated();
+                    a.requestMatchers(lecture(LECTURE_PUBLIQUE)).permitAll();
+                    a.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/utilisateurs", "/jetons").permitAll()
+                            .requestMatchers(HttpMethod.DELETE, "/jetons").permitAll()
+                            .anyRequest().authenticated();
+                });
+
+        if (consoleH2) {
+            // Développement uniquement : la console H2 s'affiche dans des cadres et poste ses propres formulaires.
+            http.csrf(c -> c.ignoringRequestMatchers(PathRequest.toH2Console()))
+                    .headers(h -> h.frameOptions(f -> f.sameOrigin()));
+        }
+        return http.build();
+    }
+
+    /** Lecture = GET ou HEAD (un cache ou une sonde peut n'émettre que HEAD). */
+    private static RequestMatcher lecture(String... motifs) {
+        PathPatternRequestMatcher.Builder motif = PathPatternRequestMatcher.withDefaults();
+        List<RequestMatcher> correspondances = new ArrayList<>();
+        for (String chemin : motifs) {
+            correspondances.add(motif.matcher(HttpMethod.GET, chemin));
+            correspondances.add(motif.matcher(HttpMethod.HEAD, chemin));
+        }
+        return new OrRequestMatcher(correspondances);
+    }
+}

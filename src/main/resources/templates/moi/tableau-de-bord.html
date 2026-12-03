@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Mon espace — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page">
+    <h1 th:text="|Bonjour ${utilisateur.nomAffichage}|">Bonjour</h1>
+    <p class="carte-meta">
+        Profil public : <a th:href="@{/utilisateurs/{pseudo}(pseudo=${utilisateur.pseudo})}" th:text="|@${utilisateur.pseudo}|">@marie</a>
+        · <span th:text="${utilisateur.email}">marie@exemple.fr</span>
+    </p>
+
+    <nav aria-label="Mon espace" class="raccourcis">
+        <a class="bouton secondaire" th:href="@{/annonces(donneur='moi')}">Mes annonces</a>
+        <a class="bouton secondaire" th:href="@{/lots(donneur='moi')}">Mes lots</a>
+        <a class="bouton secondaire" th:href="@{/moi/favoris}">Mes favoris</a>
+        <a class="bouton secondaire" th:href="@{/moi/recherches}">Mes recherches</a>
+        <a class="bouton secondaire" th:href="@{/conversations}">Mes messages</a>
+        <a class="bouton" th:href="@{/moi/notifications(lue=false)}"
+           th:text="${nonLues == 0} ? 'Notifications' : |Notifications (${nonLues} non lue${nonLues > 1 ? 's' : ''})|">Notifications</a>
+    </nav>
+
+    <section class="etroit" aria-labelledby="titre-profil">
+        <h2 id="titre-profil">Mon profil</h2>
+        <form th:action="@{/moi}" th:object="${profil}" method="post" class="formulaire" novalidate>
+            <input type="hidden" name="_method" value="PATCH">
+            <input type="hidden" name="_etag" th:value="${etag}">
+
+            <div class="erreurs" role="alert" th:if="${#fields.hasAnyErrors()}">
+                Le formulaire contient des erreurs : corrigez les champs signalés.
+            </div>
+
+            <div class="champ">
+                <label for="nomAffichage">Nom affiché</label>
+                <input type="text" id="nomAffichage" th:field="*{nomAffichage}" required maxlength="60" th:errorclass="invalide">
+                <p class="erreur" th:if="${#fields.hasErrors('nomAffichage')}" th:errors="*{nomAffichage}"></p>
+            </div>
+
+            <fieldset class="champ">
+                <legend>Zone par défaut <small>(préremplit vos annonces ; laissez vide pour l'effacer)</small></legend>
+                <div class="ligne">
+                    <div class="champ">
+                        <label for="codePostal">Code postal</label>
+                        <input type="text" id="codePostal" th:field="*{codePostal}" maxlength="5" inputmode="numeric"
+                               th:errorclass="invalide">
+                        <p class="erreur" th:if="${#fields.hasErrors('codePostal')}" th:errors="*{codePostal}"></p>
+                    </div>
+                    <div class="champ">
+                        <label for="ville">Ville</label>
+                        <input type="text" id="ville" th:field="*{ville}" maxlength="100">
+                    </div>
+                </div>
+            </fieldset>
+
+            <label class="choix">
+                <input type="checkbox" th:field="*{notificationsActivees}">
+                Recevoir des notifications (recherches sauvegardées, messages)
+            </label>
+
+            <div class="boutons">
+                <button type="submit" class="bouton">Enregistrer</button>
+            </div>
+        </form>
+    </section>
+</div>
+</body>
+</html>

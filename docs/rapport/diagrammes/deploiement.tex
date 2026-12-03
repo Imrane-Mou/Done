@@ -1,0 +1,22 @@
+% Déploiement : 2 instances sans affinité derrière nginx
+\begin{tikzpicture}[
+    font=\small,
+    boite/.style={draw, rounded corners=2pt, align=center, inner sep=5pt, fill=#1},
+    boite/.default=white,
+    note/.style={font=\scriptsize, align=center},
+    fleche/.style={-{Stealth[length=2mm]}, thick}]
+  \node[boite=gray!8] (client) at (0,0) {Navigateur / client d'API\\\scriptsize jeton : cookie ou Bearer};
+  \node[boite=blue!6] (nginx) at (0,-1.9)
+    {\textbf{nginx}\\\scriptsize\texttt{https://exemple.fr/dons/} — X-Forwarded-*\\\scriptsize proxy\_cache (requêtes anonymes)};
+  \node[boite=green!7] (i1) at (-3.6,-4.2) {\textbf{instance 1}\\\scriptsize Spring Boot, sans état};
+  \node[boite=green!7] (i2) at (3.6,-4.2) {\textbf{instance 2}\\\scriptsize Spring Boot, sans état\\\scriptsize + rattrapage des notifications};
+  \node[boite=orange!10] (pg) at (0,-6.5) {\textbf{PostgreSQL}\\\scriptsize schéma Flyway, verrou optimiste};
+  \draw[fleche] (client) -- (nginx);
+  \draw[fleche] (nginx) -- (i1);
+  \draw[fleche] (nginx) -- (i2);
+  \node[note] at (0,-3.35) {round-robin\\aucune affinité};
+  \draw[fleche] (i1) -- (pg);
+  \draw[fleche] (i2) -- (pg);
+  \draw[dashed] (i1) -- (i2);
+  \node[note] at (0,-4.75) {même \texttt{CLE\_SECRETE},\\rien d'autre en commun};
+\end{tikzpicture}

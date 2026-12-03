@@ -1,0 +1,18 @@
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta}
+\usepackage{float}
+\floatplacement{figure}{H}
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small Plateforme de dons — rapport de conception}
+\fancyhead[R]{\small TP Web Serveur — ISIMA}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\setlength{\headheight}{14pt}
+\usepackage{etoolbox}
+\AtBeginEnvironment{longtable}{\footnotesize}
+\AtBeginEnvironment{Shaded}{\footnotesize}
+\setlength{\emergencystretch}{3em}
+% Tableaux : cellules en haut, un peu d'air entre les lignes.
+\renewcommand{\arraystretch}{1.15}

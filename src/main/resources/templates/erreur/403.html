@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Accès refusé — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <p class="carte-meta" th:text="|Erreur ${statut}|">Erreur 403</p>
+    <h1>Accès refusé</h1>
+    <p>Vous n'avez pas les droits nécessaires pour effectuer cette action.</p>
+    <p class="erreurs" th:if="${probleme.detail != null}" th:text="${probleme.detail}">Détail</p>
+    <p><a class="bouton" th:href="@{/}">Retour à l'accueil</a></p>
+</div>
+</body>
+</html>

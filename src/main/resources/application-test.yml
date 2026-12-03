@@ -1,0 +1,8 @@
+# Profil de test : H2 en mémoire, sans jeu de données de démonstration
+# (chaque test construit ses données). Une base distincte par contexte Spring.
+spring:
+  datasource:
+    url: jdbc:h2:mem:dons-test-${random.uuid};MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+  flyway.locations: classpath:db/migration

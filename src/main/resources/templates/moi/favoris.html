@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Mes favoris — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page">
+    <h1>Mes favoris</h1>
+    <p class="vide" th:if="${favoris.isEmpty()}">
+        Vous n'avez aucun favori. Depuis une annonce, cliquez sur « Ajouter aux favoris ».
+    </p>
+    <div class="grille">
+        <div th:each="favori : ${favoris}">
+            <article th:replace="~{fragments/carte-annonce :: carte(${favori.annonce})}"></article>
+            <form th:action="@{/moi/favoris/{id}(id=${favori.annonceId})}" method="post">
+                <input type="hidden" name="_method" value="DELETE">
+                <input type="hidden" name="retour" value="favoris">
+                <button type="submit" class="lien">Retirer des favoris</button>
+            </form>
+        </div>
+    </div>
+    <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
+</div>
+</body>
+</html>

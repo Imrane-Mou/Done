@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Modifiée entre-temps — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <p class="carte-meta" th:text="|Erreur ${statut}|">Erreur 412</p>
+    <h1>Modifiée entre-temps</h1>
+    <p>Cette page a été modifiée depuis que vous l'avez affichée (par vous dans un autre onglet, ou par une autre personne). Rechargez-la pour partir de la dernière version : votre modification n'a pas été enregistrée, rien n'a été écrasé.</p>
+    <p class="erreurs" th:if="${probleme.detail != null}" th:text="${probleme.detail}">Détail</p>
+    <p><a class="bouton" th:href="@{/moi}">Retour à mon espace</a></p>
+</div>
+</body>
+</html>

@@ -1,0 +1,320 @@
+package fr.isima.web.dons.service;
+
+import fr.isima.web.dons.depot.DepotAnnonce;
+import fr.isima.web.dons.depot.DepotMotCle;
+import fr.isima.web.dons.depot.DepotPhoto;
+import fr.isima.web.dons.depot.DepotUtilisateur;
+import fr.isima.web.dons.depot.VersionAnnonce;
+import fr.isima.web.dons.depot.VersionPhoto;
+import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.ContenuPhoto;
+import fr.isima.web.dons.domaine.CritereRecherche;
+import fr.isima.web.dons.domaine.FormatPhoto;
+import fr.isima.web.dons.domaine.MotCle;
+import fr.isima.web.dons.domaine.Photo;
+import fr.isima.web.dons.domaine.StatutAnnonce;
+import fr.isima.web.dons.domaine.Utilisateur;
+import fr.isima.web.dons.domaine.Zone;
+import fr.isima.web.dons.service.evenement.AnnoncePubliee;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+import static fr.isima.web.dons.depot.SpecificationsAnnonce.aPourDonneur;
+import static fr.isima.web.dons.depot.SpecificationsAnnonce.aPourDonneurPseudo;
+import static fr.isima.web.dons.depot.SpecificationsAnnonce.correspondA;
+import static fr.isima.web.dons.depot.SpecificationsAnnonce.criteres;
+
+/**
+ * Règles métier des annonces. Les vérifications d'autorisation sont faites
+ * <b>ici</b> (et pas seulement sur les URL) : propriétaire uniquement pour les
+ * écritures, {@code 404} pour un brouillon d'autrui.
+ * <p>
+ * Les entités renvoyées sont entièrement chargées (session fermée ensuite :
+ * {@code open-in-view: false}).
+ */
+@Service
+@Transactional(readOnly = true)
+public class ServiceAnnonce {
+
+    private final DepotAnnonce depot;
+    private final DepotMotCle depotMotCle;
+    private final DepotUtilisateur depotUtilisateur;
+    private final DepotPhoto depotPhoto;
+    private final ApplicationEventPublisher evenements;
+    private final Clock horloge;
+
+    public ServiceAnnonce(DepotAnnonce depot, DepotMotCle depotMotCle, DepotUtilisateur depotUtilisateur,
+                          DepotPhoto depotPhoto, ApplicationEventPublisher evenements, Clock horloge) {
+        this.depot = depot;
+        this.depotMotCle = depotMotCle;
+        this.depotUtilisateur = depotUtilisateur;
+        this.depotPhoto = depotPhoto;
+        this.evenements = evenements;
+        this.horloge = horloge;
+    }
+
+    // ------------------------------------------------------------------ lecture
+
+    /** Recherche publique : annonces publiées ou réservées correspondant aux critères. */
+    public Page<Annonce> rechercher(CritereRecherche criteresRecherche, Pageable pagination) {
+        return charger(depot.findAll(correspondA(criteresRecherche), pagination));
+    }
+
+    /** Annonces publiques d'un donneur donné. */
+    public Page<Annonce> rechercherDuDonneur(String pseudo, CritereRecherche criteresRecherche, Pageable pagination) {
+        return charger(depot.findAll(correspondA(criteresRecherche).and(aPourDonneurPseudo(pseudo)), pagination));
+    }
+
+    /** Toutes les annonces de l'appelant, brouillons et annonces retirées compris. */
+    public Page<Annonce> rechercherMesAnnonces(Long appelantId, CritereRecherche criteresRecherche, Pageable pagination) {
+        return charger(depot.findAll(criteres(criteresRecherche).and(aPourDonneur(appelantId)), pagination));
+    }
+
+    /**
+     * Validateurs d'une annonce consultable par l'appelant, sans charger l'entité :
+     * permet de répondre {@code 304 Not Modified} avant tout chargement ou sérialisation.
+     */
+    public VersionAnnonce versionConsultable(Long id, Long appelantId) {
+        return depot.findVersionById(id)
+                .filter(version -> version.estConsultablePar(appelantId))
+                .orElseThrow(() -> RessourceIntrouvableException.de("Annonce", id));
+    }
+
+    /** @throws RessourceIntrouvableException si l'annonce n'existe pas ou n'est pas consultable par l'appelant */
+    public Annonce consulter(Long id, Long appelantId) {
+        Annonce annonce = depot.findAvecDetailsById(id)
+                .filter(a -> a.estConsultablePar(appelantId))
+                .orElseThrow(() -> RessourceIntrouvableException.de("Annonce", id));
+        // Photos chargées à part : joindre deux collections multiplierait les lignes.
+        annonce.getPhotos().size();
+        return annonce;
+    }
+
+    /** Annonce que l'appelant peut modifier (formulaire d'édition) : {@code 404} / {@code 403} sinon. */
+    public Annonce consulterModifiable(Long id, Long appelantId) {
+        return modifiable(id, appelantId, VersionAttendue.QUELCONQUE);
+    }
+
+    // ---------------------------------------------------------------- écriture
+
+    @Transactional
+    public Annonce creer(Long donneurId, DonneesAnnonce donnees) {
+        Utilisateur donneur = depotUtilisateur.findById(donneurId)
+                .orElseThrow(() -> RessourceIntrouvableException.de("Utilisateur", donneurId));
+        Annonce annonce = new Annonce(donneur, donnees.titre(), donnees.description(), donnees.etat(),
+                new Zone(donnees.codePostal(), donnees.ville()), donnees.modeRemise());
+        annonce.remplacerMotsCles(resoudreMotsCles(donnees.motsCles()));
+        boolean publiee = annonce.changerStatut(donnees.statut() == null ? StatutAnnonce.BROUILLON : donnees.statut(),
+                Instant.now(horloge));
+        Annonce enregistree = depot.saveAndFlush(annonce);
+        if (publiee) {
+            signalerPublication(enregistree);
+        }
+        return enregistree;
+    }
+
+    /** Remplacement complet ({@code PUT}) ; le statut n'est changé que s'il est fourni. */
+    @Transactional
+    public Annonce remplacer(Long id, Long appelantId, VersionAttendue attendue, DonneesAnnonce donnees) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
+        annonce.modifier(donnees.titre(), donnees.description(), donnees.etat(),
+                new Zone(donnees.codePostal(), donnees.ville()), donnees.modeRemise());
+        annonce.remplacerMotsCles(resoudreMotsCles(donnees.motsCles()));
+        if (donnees.statut() != null) {
+            changerStatut(annonce, donnees.statut());
+        }
+        return depot.saveAndFlush(annonce);
+    }
+
+    /** Modification partielle ({@code PATCH}, sémantique JSON Merge Patch : {@code null} = inchangé). */
+    @Transactional
+    public Annonce modifierPartiellement(Long id, Long appelantId, VersionAttendue attendue,
+                                         DonneesAnnonce modifications) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
+        Zone zone = annonce.getZone();
+        if (modifications.codePostal() != null || modifications.ville() != null) {
+            zone = new Zone(valeurOu(modifications.codePostal(), zone.getCodePostal()),
+                    valeurOu(modifications.ville(), zone.getVille()));
+        }
+        annonce.modifier(valeurOu(modifications.titre(), annonce.getTitre()),
+                valeurOu(modifications.description(), annonce.getDescription()),
+                valeurOu(modifications.etat(), annonce.getEtat()),
+                zone,
+                valeurOu(modifications.modeRemise(), annonce.getModeRemise()));
+        if (modifications.motsCles() != null) {
+            annonce.remplacerMotsCles(resoudreMotsCles(modifications.motsCles()));
+        }
+        if (modifications.statut() != null) {
+            changerStatut(annonce, modifications.statut());
+        }
+        return depot.saveAndFlush(annonce);
+    }
+
+    /** {@code DELETE} : l'annonce est retirée (conservée pour les conversations et l'historique). */
+    @Transactional
+    public Annonce retirer(Long id, Long appelantId, VersionAttendue attendue) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
+        changerStatut(annonce, StatutAnnonce.RETIREE);
+        return depot.saveAndFlush(annonce);
+    }
+
+    @Transactional
+    public Annonce remplacerMotsCles(Long id, Long appelantId, VersionAttendue attendue, Set<String> libelles) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
+        annonce.remplacerMotsCles(resoudreMotsCles(libelles));
+        return depot.saveAndFlush(annonce);
+    }
+
+    /** Ajout idempotent d'un mot-clé (créé s'il n'existe pas encore) ; sans risque de mise à jour perdue. */
+    @Transactional
+    public Annonce ajouterMotCle(Long id, Long appelantId, String libelle) {
+        Annonce annonce = modifiable(id, appelantId, VersionAttendue.QUELCONQUE);
+        resoudreMotsCles(Set.of(libelle)).forEach(annonce::ajouterMotCle);
+        return depot.saveAndFlush(annonce);
+    }
+
+    @Transactional
+    public Annonce retirerMotCle(Long id, Long appelantId, String libelle) {
+        Annonce annonce = modifiable(id, appelantId, VersionAttendue.QUELCONQUE);
+        annonce.retirerMotCle(libelle);
+        return depot.saveAndFlush(annonce);
+    }
+
+    // ------------------------------------------------------------------ photos
+
+    /**
+     * Validateurs et visibilité d'une photo, sans lire ses octets : permet de répondre
+     * {@code 304} sans accès au contenu.
+     *
+     * @throws RessourceIntrouvableException si la photo n'appartient pas à l'annonce ou n'est pas visible
+     */
+    public VersionPhoto versionPhoto(Long annonceId, Long photoId, Long appelantId) {
+        return depotPhoto.findVersion(annonceId, photoId)
+                .filter(version -> version.estConsultablePar(appelantId))
+                .orElseThrow(() -> RessourceIntrouvableException.de("Photo", photoId));
+    }
+
+    /** Octets d'une photo dont la visibilité a été vérifiée par {@link #versionPhoto}. */
+    public byte[] contenuPhoto(VersionPhoto version) {
+        return depotPhoto.findOctets(version.id())
+                .orElseThrow(() -> RessourceIntrouvableException.de("Photo", version.id()));
+    }
+
+    /**
+     * Ajoute une photo à l'annonce (donneur uniquement). Le format est reconnu à la
+     * signature des octets, jamais au type déclaré par le client.
+     *
+     * @throws PhotoTropVolumineuseException au-delà de {@link Photo#TAILLE_MAX} octets
+     * @throws PhotoInvalideException        si ce n'est pas une image JPEG, PNG ou WebP
+     */
+    @Transactional
+    public Photo ajouterPhoto(Long id, Long appelantId, VersionAttendue attendue, byte[] octets) {
+        Annonce annonce = modifiable(id, appelantId, attendue);
+        if (octets.length > Photo.TAILLE_MAX) {
+            throw new PhotoTropVolumineuseException();
+        }
+        FormatPhoto format = FormatPhoto.reconnaitre(octets).orElseThrow(PhotoInvalideException::new);
+        Photo photo = annonce.ajouterPhoto(format, octets.length, Instant.now(horloge));
+        // flush (et non saveAndFlush, dont le merge copierait la nouvelle photo) : la
+        // photo est insérée par cascade et reçoit son identifiant, la version de
+        // l'annonce est incrémentée.
+        depot.flush();
+        depotPhoto.save(new ContenuPhoto(photo, octets));
+        return photo;
+    }
+
+    /** Retrait idempotent d'une photo (donneur uniquement). */
+    @Transactional
+    public Annonce retirerPhoto(Long id, Long appelantId, Long photoId) {
+        Annonce annonce = modifiable(id, appelantId, VersionAttendue.QUELCONQUE);
+        annonce.retirerPhoto(photoId);
+        depot.flush();
+        return annonce;
+    }
+
+    // ------------------------------------------------------------------ interne
+
+    /**
+     * Annonce visible de l'appelant ({@code 404} sinon), dont il est le donneur
+     * ({@code 403} sinon) et dans la version attendue ({@code 412} sinon). Une écriture
+     * concurrente validée après ce contrôle est détectée au {@code flush} par
+     * {@code @Version} ({@code OptimisticLockingFailureException}, {@code 409}).
+     */
+    private Annonce modifiable(Long id, Long appelantId, VersionAttendue attendue) {
+        Annonce annonce = consulter(id, appelantId);
+        if (!annonce.estDonneePar(appelantId)) {
+            throw new AccesRefuseException("Seul le donneur peut modifier cette annonce");
+        }
+        attendue.verifier(annonce.getVersion());
+        return annonce;
+    }
+
+    /**
+     * Applique une transition de statut ; la première publication est signalée
+     * (événement traité après validation de la transaction).
+     */
+    private void changerStatut(Annonce annonce, StatutAnnonce cible) {
+        if (annonce.changerStatut(cible, Instant.now(horloge))) {
+            signalerPublication(annonce);
+        }
+    }
+
+    private void signalerPublication(Annonce annonce) {
+        evenements.publishEvent(new AnnoncePubliee(annonce.getId(), annonce.getDonneur().getId()));
+    }
+
+    /** Libellés normalisés ; les mots-clés inconnus sont créés. */
+    private Set<MotCle> resoudreMotsCles(Collection<String> libelles) {
+        if (libelles == null || libelles.isEmpty()) {
+            return Set.of();
+        }
+        Set<String> normalises = libelles.stream().map(MotCle::normaliser)
+                .filter(l -> !l.isEmpty()).collect(Collectors.toSet());
+        Map<String, MotCle> existants = depotMotCle.findByLibelleIn(normalises).stream()
+                .collect(Collectors.toMap(MotCle::getLibelle, Function.identity()));
+        Set<MotCle> resultat = new HashSet<>(existants.values());
+        normalises.stream().filter(l -> !existants.containsKey(l))
+                .map(l -> depotMotCle.save(new MotCle(l)))
+                .forEach(resultat::add);
+        return resultat;
+    }
+
+    /**
+     * Initialise les mots-clés et les photos de la page avant fermeture de la session :
+     * le premier accès charge ceux de toute la page en une requête
+     * ({@code default_batch_fetch_size}).
+     */
+    private static Page<Annonce> charger(Page<Annonce> page) {
+        List<Annonce> contenu = page.getContent();
+        contenu.forEach(ServiceAnnonce::initialiser);
+        return page;
+    }
+
+    /**
+     * Associations d'une annonce lues par ses représentations, à initialiser dans la
+     * transaction ({@code open-in-view: false}). {@code size()} et non
+     * {@code Hibernate.initialize} : les getters renvoient des vues non modifiables.
+     */
+    static Annonce initialiser(Annonce annonce) {
+        annonce.getMotsCles().size();
+        annonce.getPhotos().size();
+        return annonce;
+    }
+
+    private static <T> T valeurOu(T valeur, T parDefaut) {
+        return valeur != null ? valeur : parDefaut;
+    }
+}

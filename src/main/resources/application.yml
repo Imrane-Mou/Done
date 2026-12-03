@@ -1,0 +1,76 @@
+# Configuration commune à tous les profils (dev, test, prod).
+spring:
+  application.name: plateforme-dons
+  jpa:
+    # Aucune session JPA ouverte pendant le rendu de la vue : connexions rendues au plus tôt.
+    open-in-view: false
+    # Le schéma provient exclusivement de Flyway, dans tous les profils.
+    hibernate.ddl-auto: none
+    properties:
+      # Instant ⇄ TIMESTAMP(6) exprimé en UTC (identique en H2 et PostgreSQL).
+      hibernate.jdbc.time_zone: UTC
+      hibernate.type.preferred_instant_jdbc_type: TIMESTAMP
+      # Associations paresseuses chargées par lots (évite le N+1 sur les pages d'annonces).
+      hibernate.default_batch_fetch_size: 50
+  mvc:
+    # Formulaires HTML : _method=PUT|PATCH|DELETE → mêmes URL et méthodes que l'API.
+    hiddenmethod.filter.enabled: true
+    # Erreurs de Spring MVC au format RFC 9457 (application/problem+json).
+    problemdetails.enabled: true
+  data.web.pageable:
+    default-page-size: 20
+    max-page-size: 100
+  # Ressources statiques : URL versionnées par empreinte (/css/style-<md5>.css), donc
+  # cacheables un an sans risque — toute modification change l'URL.
+  web.resources:
+    chain.strategy.content.enabled: true
+    cache.cachecontrol:
+      max-age: 365d
+      cache-public: true
+  # Interface en français (y compris les messages de validation), quelle que soit la langue du navigateur.
+  web.locale: fr
+  web.locale-resolver: fixed
+  threads.virtual.enabled: true
+  # Envoi de photos par formulaire : 2 Mo par photo (Photo.TAILLE_MAX). Seuil d'écriture
+  # sur disque au-dessus de la taille maximale : un envoi reste en mémoire, aucun
+  # fichier temporaire n'est créé sur l'instance.
+  servlet.multipart:
+    max-file-size: 2MB
+    max-request-size: 3MB
+    file-size-threshold: 4MB
+
+server:
+  port: ${PORT:8080}
+  servlet.context-path: ${CONTEXTE:}
+  forward-headers-strategy: framework
+  shutdown: graceful
+  # Un envoi refusé (413) est lu jusqu'au bout plutôt que de couper la connexion :
+  # le navigateur affiche la page d'erreur au lieu d'une « connexion réinitialisée ».
+  tomcat.max-swallow-size: 32MB
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,application/json,application/hal+json,application/prs.hal-forms+json
+
+management:
+  endpoints.web.exposure.include: health,info
+  # /actuator/health/liveness et /actuator/health/readiness : sondes du répartiteur de charge.
+  endpoint.health.probes.enabled: true
+  info.env.enabled: true
+
+info:
+  application:
+    nom: plateforme-dons
+    version: '@project.version@'
+
+# preferred_instant_jdbc_type est un réglage Hibernate stable mais étiqueté « incubating » :
+# on masque l'avertissement répété à chaque démarrage de contexte.
+logging.level.org.hibernate.orm.incubating: error
+
+app:
+  securite:
+    cle-secrete: ${CLE_SECRETE:cle-de-developpement-a-ne-jamais-utiliser-en-production}
+    duree-jeton: PT1H
+  notifications:
+    rattrapage:
+      actif: false
+      periode: PT5M

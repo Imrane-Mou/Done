@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="${mode == 'creation'} ? 'Constituer un lot — Plateforme de dons' : 'Modifier le lot — Plateforme de dons'">Lot</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <h1 th:text="${mode == 'creation'} ? 'Constituer un lot' : 'Modifier le lot'">Constituer un lot</h1>
+
+    <form th:action="${mode == 'creation'} ? @{/lots} : @{/lots/{id}(id=${id})}" th:object="${formulaire}"
+          method="post" class="formulaire" novalidate>
+        <input th:if="${mode == 'edition'}" type="hidden" name="_method" value="PUT">
+        <input th:if="${etag != null}" type="hidden" name="_etag" th:value="${etag}">
+
+        <div class="erreurs" role="alert" th:if="${#fields.hasAnyErrors()}">
+            Le formulaire contient des erreurs : corrigez les champs signalés.
+        </div>
+
+        <div class="champ">
+            <label for="titre">Titre du lot</label>
+            <input type="text" id="titre" th:field="*{titre}" required minlength="5" maxlength="120"
+                   th:errorclass="invalide">
+            <p class="erreur" th:if="${#fields.hasErrors('titre')}" th:errors="*{titre}"></p>
+        </div>
+
+        <div class="champ">
+            <label for="description">Description <small>(facultative)</small></label>
+            <textarea id="description" th:field="*{description}" rows="4" maxlength="2000"></textarea>
+            <p class="erreur" th:if="${#fields.hasErrors('description')}" th:errors="*{description}"></p>
+        </div>
+
+        <fieldset class="champ" th:if="${mode == 'creation'}">
+            <legend>Objets à inclure <small>(vos annonces hors lot)</small></legend>
+            <p class="vide" th:if="${rattachables.isEmpty()}">Vous n'avez aucune annonce disponible pour un lot.</p>
+            <label class="choix" th:each="annonce : ${rattachables}">
+                <input type="checkbox" name="annonces" th:value="${annonce.id}"
+                       th:checked="${formulaire.annonces.contains(annonce.id)}">
+                <span th:text="${annonce.titre}">Objet</span>
+            </label>
+        </fieldset>
+
+        <div class="boutons">
+            <button type="submit" class="bouton" th:text="${mode == 'creation'} ? 'Créer le lot' : 'Enregistrer'">Créer</button>
+            <a th:href="${mode == 'creation'} ? @{/lots(donneur='moi')} : @{/lots/{id}(id=${id})}">Annuler</a>
+        </div>
+    </form>
+</div>
+</body>
+</html>

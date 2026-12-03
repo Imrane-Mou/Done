@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Accueil — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page">
+    <section class="bandeau">
+        <h1>Donnez une seconde vie à vos objets</h1>
+        <p>Meubles, vêtements, livres, outils… Publiez gratuitement ce dont vous n'avez plus besoin,
+            ou trouvez près de chez vous ce que d'autres donnent.</p>
+        <form th:action="@{/annonces}" method="get" class="recherche-rapide" role="search">
+            <label for="recherche-texte">Que cherchez-vous ?</label>
+            <input type="search" id="recherche-texte" name="texte" placeholder="vélo, table, poussette…">
+            <button type="submit" class="bouton">Rechercher</button>
+        </form>
+        <p sec:authorize="isAnonymous()">
+            <a class="bouton" th:href="@{/inscription}">Créer un compte</a>
+            pour donner un objet, enregistrer vos recherches et contacter les donneurs.
+        </p>
+    </section>
+
+    <section aria-labelledby="titre-dernieres">
+        <h2 id="titre-dernieres">Dernières annonces</h2>
+        <p th:if="${annonces.isEmpty()}" class="vide">Aucune annonce pour l'instant.</p>
+        <div class="grille">
+            <th:block th:each="annonce : ${annonces}">
+                <article th:replace="~{fragments/carte-annonce :: carte(${annonce})}"></article>
+            </th:block>
+        </div>
+        <p th:if="${totalAnnonces > annonces.size()}">
+            <a th:href="@{/annonces}" th:text="|Voir les ${totalAnnonces} annonces|">Voir toutes les annonces</a>
+        </p>
+    </section>
+</div>
+</body>
+</html>

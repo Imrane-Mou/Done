@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Mes messages — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page">
+    <h1>Mes messages</h1>
+    <p class="vide" th:if="${conversations.isEmpty()}">
+        Aucune conversation. Depuis une annonce, cliquez sur « Contacter le donneur ».
+    </p>
+    <ul class="liste-recherches">
+        <li class="carte" th:each="conversation : ${conversations}"
+            th:classappend="${conversation.nonLus > 0} ? 'non-lue' : ''">
+            <h2 class="carte-titre">
+                <a th:href="@{/conversations/{id}(id=${conversation.id})}" th:text="${conversation.sujet}">Sujet</a>
+            </h2>
+            <p class="carte-meta">
+                Avec <span th:text="${conversation.interlocuteurNomAffichage}">Marie</span>
+                · dernier message le <time th:datetime="${conversation.dernierMessageLe}"
+                                           th:text="${@dates.jourHeure(conversation.dernierMessageLe)}">1 janvier</time>
+                <strong th:if="${conversation.nonLus > 0}"
+                        th:text="|· ${conversation.nonLus} non lu${conversation.nonLus > 1 ? 's' : ''}|">· 2 non lus</strong>
+            </p>
+        </li>
+    </ul>
+    <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
+</div>
+</body>
+</html>

@@ -1,0 +1,132 @@
+package fr.isima.web.dons.config;
+
+import jakarta.annotation.PostConstruct;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.context.EnvironmentAware;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
+import org.springframework.validation.annotation.Validated;
+
+import java.time.Duration;
+
+/**
+ * Propriétés propres à l'application (préfixe {@code app}). Validées au démarrage :
+ * en profil {@code prod}, la clé de développement des jetons est refusée.
+ */
+@Validated
+@ConfigurationProperties(prefix = "app")
+public class ProprietesApplication implements EnvironmentAware {
+
+    /** Valeur par défaut de développement de {@code app.securite.cle-secrete} (cf. application.yml). */
+    public static final String CLE_DE_DEVELOPPEMENT = "cle-de-developpement-a-ne-jamais-utiliser-en-production";
+
+    private Environment environnement;
+
+    @Override
+    public void setEnvironment(Environment environnement) {
+        this.environnement = environnement;
+    }
+
+    /**
+     * Refuse de démarrer en production avec la clé de développement : elle est publique
+     * (dans le dépôt), n'importe qui pourrait forger des jetons.
+     */
+    @PostConstruct
+    void verifier() {
+        boolean production = environnement != null && environnement.acceptsProfiles(Profiles.of("prod"));
+        if (production && (securite.getCleSecrete() == null || CLE_DE_DEVELOPPEMENT.equals(securite.getCleSecrete()))) {
+            throw new IllegalStateException("Profil prod : définissez la variable d'environnement CLE_SECRETE "
+                    + "(au moins 32 octets aléatoires) ; la clé de développement est refusée.");
+        }
+    }
+
+    @Valid
+    private final Securite securite = new Securite();
+
+    @Valid
+    private final Notifications notifications = new Notifications();
+
+    public Securite getSecurite() {
+        return securite;
+    }
+
+    public Notifications getNotifications() {
+        return notifications;
+    }
+
+    public static class Securite {
+
+        /** Clé HMAC-SHA256 des jetons (≥ 32 octets) ; fournie par CLE_SECRETE en production. */
+        @NotBlank
+        private String cleSecrete;
+
+        /** Durée de validité d'un jeton. */
+        @NotNull
+        private Duration dureeJeton = Duration.ofHours(1);
+
+        /** Attribut {@code Secure} du cookie de jeton (vrai derrière HTTPS, en production). */
+        private boolean cookieSecurise;
+
+        public String getCleSecrete() {
+            return cleSecrete;
+        }
+
+        public void setCleSecrete(String cleSecrete) {
+            this.cleSecrete = cleSecrete;
+        }
+
+        public Duration getDureeJeton() {
+            return dureeJeton;
+        }
+
+        public void setDureeJeton(Duration dureeJeton) {
+            this.dureeJeton = dureeJeton;
+        }
+
+        public boolean isCookieSecurise() {
+            return cookieSecurise;
+        }
+
+        public void setCookieSecurise(boolean cookieSecurise) {
+            this.cookieSecurise = cookieSecurise;
+        }
+    }
+
+    public static class Notifications {
+
+        @Valid
+        private final Rattrapage rattrapage = new Rattrapage();
+
+        public Rattrapage getRattrapage() {
+            return rattrapage;
+        }
+    }
+
+    public static class Rattrapage {
+
+        /** À n'activer que sur une seule instance. */
+        private boolean actif;
+
+        @NotNull
+        private Duration periode = Duration.ofMinutes(5);
+
+        public boolean isActif() {
+            return actif;
+        }
+
+        public void setActif(boolean actif) {
+            this.actif = actif;
+        }
+
+        public Duration getPeriode() {
+            return periode;
+        }
+
+        public void setPeriode(Duration periode) {
+            this.periode = periode;
+        }
+    }
+}

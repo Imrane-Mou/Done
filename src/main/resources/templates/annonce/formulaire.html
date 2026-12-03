@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="${mode == 'creation'} ? 'Donner un objet — Plateforme de dons' : 'Modifier l\'annonce — Plateforme de dons'">Annonce</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <h1 th:text="${mode == 'creation'} ? 'Donner un objet' : 'Modifier l\'annonce'">Donner un objet</h1>
+
+    <form th:action="${mode == 'creation'} ? @{/annonces} : @{/annonces/{id}(id=${id})}" th:object="${formulaire}"
+          method="post" class="formulaire" novalidate>
+        <input th:if="${mode == 'edition'}" type="hidden" name="_method" value="PUT">
+        <!-- Version affichée : recopiée dans If-Match par FiltreIfMatchFormulaire (412 si modifiée entre-temps). -->
+        <input th:if="${etag != null}" type="hidden" name="_etag" th:value="${etag}">
+
+        <div class="erreurs" role="alert" th:if="${#fields.hasAnyErrors()}">
+            Le formulaire contient des erreurs : corrigez les champs signalés.
+        </div>
+
+        <div class="champ">
+            <label for="titre">Titre</label>
+            <input type="text" id="titre" th:field="*{titre}" required minlength="5" maxlength="120"
+                   th:errorclass="invalide">
+            <p class="erreur" th:if="${#fields.hasErrors('titre')}" th:errors="*{titre}"></p>
+        </div>
+
+        <div class="champ">
+            <label for="description">Description</label>
+            <textarea id="description" th:field="*{description}" rows="6" required minlength="10" maxlength="5000"
+                      th:errorclass="invalide"></textarea>
+            <p class="erreur" th:if="${#fields.hasErrors('description')}" th:errors="*{description}"></p>
+        </div>
+
+        <div class="champ">
+            <label for="etat">État de l'objet</label>
+            <select id="etat" th:field="*{etat}" required th:errorclass="invalide">
+                <option value="">— Choisir —</option>
+                <option th:each="e : ${etats}" th:value="${e}" th:text="${e.libelle}">Neuf</option>
+            </select>
+            <p class="erreur" th:if="${#fields.hasErrors('etat')}" th:errors="*{etat}"></p>
+        </div>
+
+        <div class="ligne">
+            <div class="champ">
+                <label for="codePostal">Code postal</label>
+                <input type="text" id="codePostal" th:field="*{codePostal}" required maxlength="5" inputmode="numeric"
+                       th:errorclass="invalide">
+                <p class="erreur" th:if="${#fields.hasErrors('codePostal')}" th:errors="*{codePostal}"></p>
+            </div>
+            <div class="champ">
+                <label for="ville">Ville</label>
+                <input type="text" id="ville" th:field="*{ville}" required maxlength="100" th:errorclass="invalide">
+                <p class="erreur" th:if="${#fields.hasErrors('ville')}" th:errors="*{ville}"></p>
+            </div>
+        </div>
+
+        <fieldset class="champ">
+            <legend>Remise de l'objet</legend>
+            <label th:each="m : ${modesRemise}" class="choix">
+                <input type="radio" name="modeRemise" th:value="${m}" th:checked="${formulaire.modeRemise == m}">
+                <span th:text="${m.libelle}">En main propre</span>
+            </label>
+            <p class="erreur" th:if="${#fields.hasErrors('modeRemise')}" th:errors="*{modeRemise}"></p>
+        </fieldset>
+
+        <div class="champ">
+            <label for="motsCles">Mots-clés <small>(10 au plus, séparés par des virgules)</small></label>
+            <input type="text" id="motsCles" name="motsCles" th:value="${#strings.setJoin(formulaire.motsCles, ', ')}"
+                   placeholder="velo, sport">
+            <p class="erreur" th:if="${#fields.hasErrors('motsCles')}" th:errors="*{motsCles}"></p>
+        </div>
+
+        <div class="boutons" th:if="${mode == 'creation'}">
+            <button type="submit" name="statut" value="PUBLIEE" class="bouton">Publier l'annonce</button>
+            <button type="submit" name="statut" value="BROUILLON" class="bouton secondaire">Enregistrer en brouillon</button>
+        </div>
+        <div class="boutons" th:if="${mode == 'edition'}">
+            <button type="submit" class="bouton">Enregistrer les modifications</button>
+            <a th:href="@{/annonces/{id}(id=${id})}">Annuler</a>
+        </div>
+    </form>
+</div>
+</body>
+</html>

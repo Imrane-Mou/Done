@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Toute la carte est cliquable (.carte-cliquable) : le lien du titre s'étend à elle. -->
+<article th:fragment="carte(annonce)" class="carte carte-cliquable">
+    <!-- Décorative (alt vide) : le titre qui suit nomme déjà l'objet. -->
+    <img class="carte-photo" th:if="${annonce.photoPrincipale() != null}" alt="" loading="lazy"
+         th:src="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${annonce.photoPrincipale()})}">
+    <div class="carte-photo carte-sans-photo" th:if="${annonce.photoPrincipale() == null}" aria-hidden="true">Pas de photo</div>
+    <h3 class="carte-titre">
+        <a th:href="@{/annonces/{id}(id=${annonce.id})}" th:text="${annonce.titre}">Titre de l'annonce</a>
+    </h3>
+    <p class="carte-meta">
+        <span th:text="${annonce.etatLibelle}">Bon état</span> ·
+        <span th:text="|${annonce.zone.ville} (${annonce.zone.departement})|">Ville (63)</span> ·
+        <span th:text="${annonce.modeRemiseLibelle}">En main propre</span>
+    </p>
+    <p th:if="${annonce.statut.name() != 'PUBLIEE'}" class="pastille" th:text="${annonce.statut.libelle}">Réservée</p>
+    <p th:if="${annonce.lotId != null}" class="pastille pastille-lot">Fait partie d'un lot</p>
+    <p th:if="${annonce.enFavori == true}" class="pastille pastille-favori">★ En favori</p>
+    <ul class="mots-cles" th:unless="${annonce.motsCles.isEmpty()}" aria-label="Mots-clés">
+        <li th:each="motCle : ${annonce.motsCles}" th:text="${motCle}">mot-cle</li>
+    </ul>
+    <p class="carte-date" th:if="${annonce.datePublication != null}">
+        Publiée le <time th:datetime="${annonce.datePublication}" th:text="${@dates.jour(annonce.datePublication)}">1 janvier 2026</time>
+    </p>
+</article>
+</body>
+</html>

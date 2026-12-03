@@ -1,0 +1,23 @@
+# Profil de production : PostgreSQL, secrets fournis par variables d'environnement.
+# Aucun secret n'est écrit ici ; l'application refuse de démarrer avec la clé de développement.
+spring:
+  datasource:
+    url: ${BDD_URL}                       # jdbc:postgresql://hote:5432/dons
+    username: ${BDD_UTILISATEUR}
+    password: ${BDD_MOTDEPASSE}
+    hikari.maximum-pool-size: ${BDD_POOL:10}
+  # Schéma et données de référence uniquement (pas de jeu de démonstration).
+  flyway.locations: classpath:db/migration
+  thymeleaf.cache: true
+  h2.console.enabled: false
+
+# TLS terminé par le reverse proxy ; l'application reçoit X-Forwarded-Proto: https.
+server.ssl.enabled: false
+
+management:
+  endpoint.health.show-details: never
+
+app:
+  securite:
+    # Le navigateur n'envoie le cookie de jeton qu'en HTTPS.
+    cookie-securise: true

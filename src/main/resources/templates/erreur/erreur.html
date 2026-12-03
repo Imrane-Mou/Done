@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="|${probleme.title} — Plateforme de dons|">Erreur — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <p class="carte-meta" th:text="|Erreur ${statut}|">Erreur 400</p>
+    <h1 th:text="${probleme.title}">Requête invalide</h1>
+    <p class="erreurs" th:if="${probleme.detail != null}" th:text="${probleme.detail}">Détail</p>
+    <p><a class="bouton" th:href="@{/}">Retour à l'accueil</a></p>
+</div>
+</body>
+</html>

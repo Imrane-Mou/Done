@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Page introuvable — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <p class="carte-meta" th:text="|Erreur ${statut}|">Erreur 404</p>
+    <h1>Page introuvable</h1>
+    <p>Cette page n'existe pas, ou n'est pas visible pour vous (un brouillon, par exemple).</p>
+    <p class="erreurs" th:if="${probleme.detail != null}" th:text="${probleme.detail}">Détail</p>
+    <p><a class="bouton" th:href="@{/annonces}">Voir les annonces</a></p>
+</div>
+</body>
+</html>

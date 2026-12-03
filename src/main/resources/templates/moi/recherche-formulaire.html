@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="${mode == 'creation'} ? 'Sauvegarder une recherche — Plateforme de dons' : 'Modifier la recherche — Plateforme de dons'">Recherche</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <h1 th:text="${mode == 'creation'} ? 'Sauvegarder une recherche' : 'Modifier la recherche'">Sauvegarder une recherche</h1>
+
+    <form th:action="${mode == 'creation'} ? @{/moi/recherches} : @{/moi/recherches/{id}(id=${id})}"
+          th:object="${formulaire}" method="post" class="formulaire" novalidate>
+        <input th:if="${mode == 'edition'}" type="hidden" name="_method" value="PUT">
+        <input th:if="${etag != null}" type="hidden" name="_etag" th:value="${etag}">
+
+        <div class="erreurs" role="alert" th:if="${#fields.hasAnyErrors()}">
+            Le formulaire contient des erreurs : corrigez les champs signalés.
+        </div>
+
+        <div class="champ">
+            <label for="nom">Nom de la recherche</label>
+            <input type="text" id="nom" th:field="*{nom}" required maxlength="60" th:errorclass="invalide"
+                   placeholder="Vélos près de chez moi">
+            <p class="erreur" th:if="${#fields.hasErrors('nom')}" th:errors="*{nom}"></p>
+        </div>
+
+        <div class="champ">
+            <label for="texte">Mots du titre ou de la description</label>
+            <input type="text" id="texte" th:field="*{texte}" maxlength="100">
+        </div>
+
+        <div class="ligne">
+            <div class="champ">
+                <label for="departement">Département</label>
+                <input type="text" id="departement" th:field="*{departement}" maxlength="3" th:errorclass="invalide">
+                <p class="erreur" th:if="${#fields.hasErrors('departement')}" th:errors="*{departement}"></p>
+            </div>
+            <div class="champ">
+                <label for="codePostal">Code postal</label>
+                <input type="text" id="codePostal" th:field="*{codePostal}" maxlength="5" inputmode="numeric"
+                       th:errorclass="invalide">
+                <p class="erreur" th:if="${#fields.hasErrors('codePostal')}" th:errors="*{codePostal}"></p>
+            </div>
+        </div>
+
+        <fieldset class="champ">
+            <legend>État</legend>
+            <label th:each="etat : ${etats}" class="choix">
+                <input type="checkbox" name="etats" th:value="${etat}" th:checked="${formulaire.etats.contains(etat)}">
+                <span th:text="${etat.libelle}">Neuf</span>
+            </label>
+        </fieldset>
+
+        <div class="champ">
+            <label for="modeRemise">Remise</label>
+            <select id="modeRemise" name="modeRemise">
+                <option value="">Indifférente</option>
+                <option th:each="mode : ${modesRemise}" th:value="${mode}" th:text="${mode.libelle}"
+                        th:selected="${formulaire.modeRemise == mode}">En main propre</option>
+            </select>
+        </div>
+
+        <div class="champ">
+            <label for="motsCles">Mots-clés <small>(tous requis, séparés par des virgules)</small></label>
+            <input type="text" id="motsCles" name="motsCles" th:value="${#strings.setJoin(formulaire.motsCles, ', ')}">
+        </div>
+
+        <div class="champ">
+            <label for="uniquementEnLot">Lots</label>
+            <select id="uniquementEnLot" name="uniquementEnLot">
+                <option value="">Annonces seules et lots</option>
+                <option value="true" th:selected="${formulaire.uniquementEnLot == true}">Seulement les lots</option>
+                <option value="false" th:selected="${formulaire.uniquementEnLot == false}">Hors lots</option>
+            </select>
+        </div>
+
+        <label class="choix">
+            <input type="checkbox" th:field="*{notificationsActivees}">
+            Me notifier des nouvelles annonces correspondantes
+        </label>
+
+        <div class="boutons">
+            <button type="submit" class="bouton" th:text="${mode == 'creation'} ? 'Sauvegarder' : 'Enregistrer'">Sauvegarder</button>
+            <a th:href="@{/moi/recherches}">Annuler</a>
+        </div>
+    </form>
+</div>
+</body>
+</html>
