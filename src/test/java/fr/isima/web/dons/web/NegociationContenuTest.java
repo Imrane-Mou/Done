@@ -12,6 +12,7 @@ import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.web.annonce.AssembleurAnnonce;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
 import fr.isima.web.dons.web.support.FormatDates;
+import fr.isima.web.dons.web.support.Navigation;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -37,7 +38,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Une URL, plusieurs représentations, choisies par {@code Accept} uniquement. */
 @WebMvcTest(ControleurAnnonce.class)
-@Import({AssembleurAnnonce.class, FormatDates.class})
+@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class})
 class NegociationContenuTest extends TrancheWebBase {
 
     @MockitoBean

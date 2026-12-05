@@ -13,6 +13,7 @@ import fr.isima.web.dons.service.VersionPerimeeException;
 import fr.isima.web.dons.web.annonce.AssembleurAnnonce;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
 import fr.isima.web.dons.web.support.FormatDates;
+import fr.isima.web.dons.web.support.Navigation;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -43,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Table de traduction des exceptions en problèmes RFC 9457 (§14). */
 @WebMvcTest(ControleurAnnonce.class)
-@Import({AssembleurAnnonce.class, FormatDates.class})
+@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class})
 class GestionnaireErreursTest extends TrancheWebBase {
 
     private static final String DOC = "http://localhost/documentation/erreurs/";
