@@ -36,6 +36,8 @@ public record AnnonceDto(
         String donneurPseudo,
         String donneurNomAffichage,
         Long lotId,
+        /* pseudo du bénéficiaire quand l'annonce est réservée pour quelqu'un, sinon absent */
+        String reservePour,
         /* null si l'appelant est anonyme */
         Boolean enFavori,
         /*
@@ -64,6 +66,7 @@ public record AnnonceDto(
                 annonce.getDonneur().getPseudo(),
                 annonce.getDonneur().getNomAffichage(),
                 annonce.getLot() == null ? null : annonce.getLot().getId(),
+                annonce.getReservataire() == null ? null : annonce.getReservataire().getPseudo(),
                 enFavori,
                 annonce.getPhotos().stream().map(Photo::getId).toList());
     }

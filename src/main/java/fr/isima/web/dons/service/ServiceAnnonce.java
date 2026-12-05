@@ -12,10 +12,12 @@ import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.FormatPhoto;
 import fr.isima.web.dons.domaine.MotCle;
 import fr.isima.web.dons.domaine.Photo;
+import fr.isima.web.dons.domaine.RegleMetierException;
 import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.domaine.Utilisateur;
 import fr.isima.web.dons.domaine.Zone;
 import fr.isima.web.dons.service.evenement.AnnoncePubliee;
+import fr.isima.web.dons.service.evenement.AnnonceReservee;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -27,6 +29,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
@@ -99,8 +102,7 @@ public class ServiceAnnonce {
                 .filter(a -> a.estConsultablePar(appelantId))
                 .orElseThrow(() -> RessourceIntrouvableException.de("Annonce", id));
         // Photos chargées à part : joindre deux collections multiplierait les lignes.
-        annonce.getPhotos().size();
-        return annonce;
+        return initialiser(annonce);
     }
 
     /** Annonce que l'appelant peut modifier (formulaire d'édition) : {@code 404} / {@code 403} sinon. */
@@ -157,10 +159,27 @@ public class ServiceAnnonce {
         if (modifications.motsCles() != null) {
             annonce.remplacerMotsCles(resoudreMotsCles(modifications.motsCles()));
         }
-        if (modifications.statut() != null) {
+        if (modifications.reservePour() != null) {
+            reserver(annonce, modifications);
+        } else if (modifications.statut() != null) {
             changerStatut(annonce, modifications.statut());
         }
         return depot.saveAndFlush(annonce);
+    }
+
+    /**
+     * Réservation « pour » quelqu'un : le bénéficiaire est cherché par pseudo ({@code 404} s'il
+     * n'existe pas) et prévenu une fois la transaction validée.
+     */
+    private void reserver(Annonce annonce, DonneesAnnonce modifications) {
+        if (modifications.statut() != StatutAnnonce.RESERVEE) {
+            throw new RegleMetierException("reservePour exige le statut RESERVEE");
+        }
+        String pseudo = modifications.reservePour().strip().toLowerCase(Locale.ROOT);
+        Utilisateur beneficiaire = depotUtilisateur.findByPseudo(pseudo)
+                .orElseThrow(() -> RessourceIntrouvableException.de("Utilisateur", pseudo));
+        annonce.reserverPour(beneficiaire, Instant.now(horloge));
+        evenements.publishEvent(new AnnonceReservee(annonce.getId(), beneficiaire.getId()));
     }
 
     /** {@code DELETE} : l'annonce est retirée (conservée pour les conversations et l'historique). */
@@ -311,6 +330,9 @@ public class ServiceAnnonce {
     static Annonce initialiser(Annonce annonce) {
         annonce.getMotsCles().size();
         annonce.getPhotos().size();
+        if (annonce.getReservataire() != null) {
+            annonce.getReservataire().getPseudo();
+        }
         return annonce;
     }
 

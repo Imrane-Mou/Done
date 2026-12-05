@@ -32,6 +32,7 @@ public record NotificationDto(
         String texte = switch (n.getType()) {
             case NOUVELLE_ANNONCE_RECHERCHE -> "Nouvelle annonce pour « " + rechercheNom + " » : " + annonceTitre;
             case NOUVEAU_MESSAGE -> "Nouveau message dans une conversation";
+            case ANNONCE_RESERVEE -> "L'annonce « " + annonceTitre + " » est réservée pour vous";
         };
         return new NotificationDto(n.getId(), n.getType(), texte, n.isLue(), n.getDateCreation(), annonceId,
                 annonceTitre, rechercheId, rechercheNom, conversationId);
