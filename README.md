@@ -269,6 +269,43 @@ celle du proxy tant que les en-têtes `X-Forwarded-For` ne sont pas pris en comp
 (`server.forward-headers-strategy`) ; un attaquant répartissant ses essais sur de nombreuses
 adresses n'est pas arrêté par cette seule protection.
 
+### Vérification de la répartition de charge et test de charge
+
+Mesuré avec `docker-compose.prod.yml` (PostgreSQL + 2 instances + nginx), sur un seul poste
+où le générateur de charge, nginx, les instances et la base se partagent les mêmes cœurs.
+nginx ajoute l'en-tête `X-Instance` (instance qui a répondu) et `X-Cache-Statut`.
+
+```bash
+./scripts/build.sh && export CLE_SECRETE="$(openssl rand -base64 48)"
+docker compose -f docker-compose.prod.yml up -d
+java scripts/charge/Charge.java --utilisateurs 50 --duree 30     # JDK 21, sans dépendance
+```
+
+Le scénario de chaque utilisateur virtuel : liste, détail, recherche (anonymes, donc cacheables)
+puis `/moi` avec un jeton (jamais mis en cache). Il rapporte débit, p50/p95/p99, codes HTTP,
+répartition par instance et statuts du cache.
+
+| Constat | Résultat |
+|---|---|
+| Répartition (200 requêtes non cacheables) | 100 / 100 entre les deux instances |
+| Même jeton sur les deux instances (20 requêtes `/moi`) | 20 × 200 : aucune session à répliquer |
+| Une instance arrêtée | toutes les requêtes restent en 200 (rejouées sur l'autre instance) |
+| 50 utilisateurs, 30 s, 2 instances (JVM chaudes) | 1 981 req/s, p50 7 ms, p95 106 ms, p99 172 ms, 0 erreur ; 7 454 / 7 454 requêtes par instance |
+| Part servie par le cache nginx | ≈ 75 % des requêtes (`HIT`) ; `/moi` toujours transmis (`BYPASS`) |
+| 50 utilisateurs, 30 s, 1 instance | 2 275 req/s, p50 6 ms, p95 80 ms, 0 erreur |
+
+À lire avec prudence :
+
+- **Pas de gain avec 2 instances ici** : tout tourne sur la même machine, les deux instances se
+  disputent les mêmes cœurs. Le test prouve la répartition, l'absence d'état et la tolérance à
+  la panne, pas le gain de débit d'une vraie montée en charge (qui demande des machines distinctes).
+- **Premier lancement à froid** : 4 réponses 502 sur 50 168 requêtes. Un pic de 50 connexions
+  simultanées sur des JVM non chauffées a fait dépasser le délai de connexion (2 s) ; avec
+  `max_fails=3`, nginx a écarté les deux instances 10 s. Une seconde exécution, à chaud, n'en a
+  aucun. Atténuations possibles : sonde de disponibilité avant d'ouvrir le trafic, `max_fails`
+  plus tolérant, échauffement.
+- Le goulot est `/moi` (non cacheable, accès base) : p50 66 ms contre 5 ms pour les pages en cache.
+
 ### Notifications par courriel
 
 Chaque notification (nouvelle annonce correspondant à une recherche sauvegardée, nouveau
