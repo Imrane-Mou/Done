@@ -248,6 +248,26 @@ d'environnement :
 | `APP_NOTIFICATIONS_EMAIL_ACTIF=true` | envoie aussi chaque notification **par courriel** (désactivé par défaut : journal seulement) |
 | `APP_NOTIFICATIONS_EMAIL_EXPEDITEUR`, `APP_NOTIFICATIONS_EMAIL_URL_BASE` | adresse d'expédition et adresse publique de l'application (liens du courriel) — obligatoires si le courriel est actif |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | serveur SMTP (propriétés standard `spring.mail.*`) |
+| `APP_SECURITE_CONNEXIONS_MAX_ECHECS`, `..._FENETRE`, `..._BLOCAGE` | limitation des connexions : échecs tolérés (5), fenêtre de comptage (`PT10M`), durée de verrouillage (`PT5M`) |
+
+### Limitation des tentatives de connexion
+
+Les échecs d'authentification sont comptés **par pseudo + adresse** : au bout de 5 échecs en
+10 minutes, cette combinaison est refusée pendant 5 minutes, même avec le bon mot de passe.
+La règle s'applique à `POST /jetons` **et** à HTTP Basic (tous deux vérifient un mot de passe).
+
+- API : `429 Too Many Requests`, en-tête `Retry-After` (secondes), `application/problem+json`
+  de type `/documentation/erreurs/trop-de-tentatives` ;
+- navigateur : retour au formulaire de connexion avec un message ;
+- un succès remet le compteur à zéro ; les pseudos inconnus sont comptés comme les autres
+  (la réponse ne révèle donc pas si un compte existe).
+
+Limites assumées : les compteurs sont **en mémoire et propres à chaque instance** (avec N instances
+derrière le répartiteur, un attaquant dispose de N fois plus d'essais ; un compteur partagé,
+par exemple dans Redis, serait la suite logique) ; derrière un reverse-proxy, l'adresse vue est
+celle du proxy tant que les en-têtes `X-Forwarded-For` ne sont pas pris en compte
+(`server.forward-headers-strategy`) ; un attaquant répartissant ses essais sur de nombreuses
+adresses n'est pas arrêté par cette seule protection.
 
 ### Notifications par courriel
 
