@@ -1,8 +1,10 @@
 package fr.isima.web.dons.config;
 
+import fr.isima.web.dons.securite.AuthentificationLimitee;
 import fr.isima.web.dons.securite.CookieJeton;
 import fr.isima.web.dons.securite.FiltreJeton;
 import fr.isima.web.dons.securite.GestionnaireAccesRefuse;
+import fr.isima.web.dons.securite.LimiteurConnexions;
 import fr.isima.web.dons.securite.PointEntreeNegocie;
 import fr.isima.web.dons.securite.ServiceDetailsUtilisateur;
 import fr.isima.web.dons.securite.ServiceJeton;
@@ -34,6 +36,7 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -75,13 +78,25 @@ public class ConfigurationSecurite {
         return new PathPatternRequestMatcherBuilderFactoryBean();
     }
 
-    /** Vérifie pseudo + mot de passe (BCrypt) : {@code POST /jetons} et HTTP Basic. */
+    /** Compteurs d'échecs de connexion (en mémoire, propres à l'instance). */
+    @Bean
+    LimiteurConnexions limiteurConnexions(ProprietesApplication proprietes) {
+        ProprietesApplication.Connexions c = proprietes.getSecurite().getConnexions();
+        return new LimiteurConnexions(c.getMaxEchecs(), c.getFenetre(), c.getBlocage(), c.getCapacite(),
+                Clock.systemUTC());
+    }
+
+    /**
+     * Vérifie pseudo + mot de passe (BCrypt) : {@code POST /jetons} et HTTP Basic, avec limitation
+     * des tentatives (les deux chemins permettent de deviner un mot de passe).
+     */
     @Bean
     AuthenticationManager gestionnaireAuthentification(ServiceDetailsUtilisateur serviceDetails,
-                                                       PasswordEncoder encodeur) {
+                                                       PasswordEncoder encodeur,
+                                                       LimiteurConnexions limiteur) {
         DaoAuthenticationProvider fournisseur = new DaoAuthenticationProvider(serviceDetails);
         fournisseur.setPasswordEncoder(encodeur);
-        return new ProviderManager(fournisseur);
+        return new AuthentificationLimitee(new ProviderManager(fournisseur), limiteur);
     }
 
     @Bean
@@ -90,6 +105,7 @@ public class ConfigurationSecurite {
                                         ServiceDetailsUtilisateur serviceDetails,
                                         CookieJeton cookieJeton,
                                         PointEntreeNegocie pointEntreeNegocie,
+                                        AuthenticationManager gestionnaireAuthentification,
                                         GestionnaireAccesRefuse gestionnaireAccesRefuse,
                                         @Value("${spring.h2.console.enabled:false}") boolean consoleH2)
             throws Exception {
@@ -97,7 +113,9 @@ public class ConfigurationSecurite {
         // fois comme filtre de servlet hors de la chaîne de sécurité.
         FiltreJeton filtreJeton = new FiltreJeton(serviceJeton, serviceDetails, cookieJeton, pointEntreeNegocie);
 
-        http.sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        // HTTP Basic doit passer par le même gestionnaire (donc la même limitation) que POST /jetons.
+        http.authenticationManager(gestionnaireAuthentification)
+                .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(c -> c.requestCache(new NullRequestCache()))
                 .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
