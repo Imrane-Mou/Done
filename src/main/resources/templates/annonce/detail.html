@@ -10,7 +10,8 @@
 
     <article>
         <h1 th:text="${annonce.titre}">Titre</h1>
-        <p class="pastille" th:if="${annonce.statut.name() != 'PUBLIEE'}" th:text="${annonce.statut.libelle}">Réservée</p>
+        <p class="pastille" th:if="${annonce.statut.name() != 'PUBLIEE'}"
+           th:text="${annonce.reservePour != null} ? ${annonce.statut.libelle} + ' pour ' + ${annonce.reservePour} : ${annonce.statut.libelle}">Réservée</p>
 
         <!-- Photos : la principale en grand ; chaque vignette ouvre l'image en taille réelle. -->
         <div class="galerie" th:unless="${annonce.photos.isEmpty()}">
@@ -85,6 +86,8 @@
             <input type="hidden" name="_method" value="PATCH">
             <input type="hidden" name="_etag" th:value="${etag}">
             <input type="hidden" name="statut" th:value="${statut}">
+            <input th:if="${statut.name() == 'RESERVEE'}" type="text" name="reservePour" maxlength="30"
+                   autocomplete="off" placeholder="Réserver pour… (pseudo)" aria-label="Réserver pour (pseudo, facultatif)">
             <button type="submit" class="bouton secondaire" th:text="#{'action.statut.' + ${statut}}">Publier</button>
         </form>
         <form th:if="${annonce.statut.name() != 'RETIREE'}" th:action="@{/annonces/{id}(id=${annonce.id})}"

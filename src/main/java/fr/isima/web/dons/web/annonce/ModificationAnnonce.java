@@ -41,8 +41,14 @@ public class ModificationAnnonce {
 
     private StatutAnnonce statut;
 
+    /** Pseudo de la personne pour qui l'annonce est réservée ; exige {@code "statut": "RESERVEE"}. */
+    @Length(max = 30)
+    private String reservePour;
+
     public DonneesAnnonce versDonnees() {
-        return new DonneesAnnonce(titre, description, etat, codePostal, ville, modeRemise, motsCles, statut);
+        String beneficiaire = reservePour == null || reservePour.isBlank() ? null : reservePour.strip();
+        return new DonneesAnnonce(titre, description, etat, codePostal, ville, modeRemise, motsCles, statut,
+                beneficiaire);
     }
 
     public String getTitre() {
@@ -107,5 +113,13 @@ public class ModificationAnnonce {
 
     public void setStatut(StatutAnnonce statut) {
         this.statut = statut;
+    }
+
+    public String getReservePour() {
+        return reservePour;
+    }
+
+    public void setReservePour(String reservePour) {
+        this.reservePour = reservePour;
     }
 }

@@ -19,6 +19,14 @@ public record DonneesAnnonce(
         String ville,
         ModeRemise modeRemise,
         Set<String> motsCles,
-        StatutAnnonce statut
+        StatutAnnonce statut,
+        /* Pseudo du bénéficiaire d'une réservation (modification partielle seulement), sinon null. */
+        String reservePour
 ) {
+
+    /** Sans bénéficiaire de réservation. */
+    public DonneesAnnonce(String titre, String description, Etat etat, String codePostal, String ville,
+                          ModeRemise modeRemise, Set<String> motsCles, StatutAnnonce statut) {
+        this(titre, description, etat, codePostal, ville, modeRemise, motsCles, statut, null);
+    }
 }
