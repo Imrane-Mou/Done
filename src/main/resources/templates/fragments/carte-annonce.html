@@ -15,7 +15,8 @@
         <span th:text="|${annonce.zone.ville} (${annonce.zone.departement})|">Ville (63)</span> ·
         <span th:text="${annonce.modeRemiseLibelle}">En main propre</span>
     </p>
-    <p th:if="${annonce.statut.name() != 'PUBLIEE'}" class="pastille" th:text="${annonce.statut.libelle}">Réservée</p>
+    <p th:if="${annonce.statut.name() != 'PUBLIEE'}" class="pastille"
+       th:classappend="'statut-' + ${annonce.statut.name().toLowerCase()}" th:text="${annonce.statut.libelle}">Réservée</p>
     <p th:if="${annonce.lotId != null}" class="pastille pastille-lot">Fait partie d'un lot</p>
     <p th:if="${annonce.enFavori == true}" class="pastille pastille-favori">★ En favori</p>
     <ul class="mots-cles" th:unless="${annonce.motsCles.isEmpty()}" aria-label="Mots-clés">

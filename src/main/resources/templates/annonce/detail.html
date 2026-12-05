@@ -11,6 +11,7 @@
     <article>
         <h1 th:text="${annonce.titre}">Titre</h1>
         <p class="pastille" th:if="${annonce.statut.name() != 'PUBLIEE'}"
+           th:classappend="'statut-' + ${annonce.statut.name().toLowerCase()}"
            th:text="${annonce.reservePour != null} ? ${annonce.statut.libelle} + ' pour ' + ${annonce.reservePour} : ${annonce.statut.libelle}">Réservée</p>
 
         <!-- Photos : la principale en grand ; chaque vignette ouvre l'image en taille réelle. -->

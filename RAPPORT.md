@@ -569,11 +569,11 @@ ajoutées après ces étapes.
 
 | Niveau | Outils | Classes | Tests |
 |:--------------------------------------|:-----------------------------------|------:|------:|
-| unitaires (`unitaire/`) | JUnit 5, Mockito, sans Spring | 22 | 232 |
+| unitaires (`unitaire/`) | JUnit 5, Mockito, sans Spring | 23 | 237 |
 | dépôts (`depot/`) | `@DataJpaTest`, H2 + Flyway | 6 | 36 |
 | tranches web (`web/`) | `@WebMvcTest`, `@MockitoBean` | 4 | 51 |
 | fonctionnels (`fonctionnel/`) | `@SpringBootTest`, MockMvc, profil `test` | 29 | 231 |
-| **total** (`./mvnw verify`) | | **61** | **550** |
+| **total** (`./mvnw verify`) | | **62** | **555** |
 
 Traçabilité condensée :
 

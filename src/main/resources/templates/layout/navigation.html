@@ -5,14 +5,14 @@
     <nav class="conteneur" aria-label="Navigation principale">
         <a class="marque" th:href="@{/}">Plateforme de dons</a>
         <ul class="menu">
-            <li><a th:href="@{/annonces}">Annonces</a></li>
-            <li><a th:href="@{/lots}">Lots</a></li>
+            <li th:with="actif=${@navigation.dans('/annonces')}"><a th:href="@{/annonces}" th:aria-current="${actif} ? 'page'">Annonces</a></li>
+            <li th:with="actif=${@navigation.dans('/lots')}"><a th:href="@{/lots}" th:aria-current="${actif} ? 'page'">Lots</a></li>
             <th:block sec:authorize="isAuthenticated()">
-                <li><a th:href="@{/moi}">Mon espace</a></li>
-                <li><a th:href="@{/moi/favoris}">Favoris</a></li>
-                <li><a th:href="@{/moi/recherches}">Recherches</a></li>
-                <li><a th:href="@{/conversations}">Messages</a></li>
-                <li><a th:href="@{/moi/notifications}">Notifications</a></li>
+                <li th:with="actif=${@navigation.sur('/moi')}"><a th:href="@{/moi}" th:aria-current="${actif} ? 'page'">Mon espace</a></li>
+                <li th:with="actif=${@navigation.dans('/moi/favoris')}"><a th:href="@{/moi/favoris}" th:aria-current="${actif} ? 'page'">Favoris</a></li>
+                <li th:with="actif=${@navigation.dans('/moi/recherches')}"><a th:href="@{/moi/recherches}" th:aria-current="${actif} ? 'page'">Recherches</a></li>
+                <li th:with="actif=${@navigation.dans('/conversations')}"><a th:href="@{/conversations}" th:aria-current="${actif} ? 'page'">Messages</a></li>
+                <li th:with="actif=${@navigation.dans('/moi/notifications')}"><a th:href="@{/moi/notifications}" th:aria-current="${actif} ? 'page'">Notifications</a></li>
                 <li><a class="bouton" th:href="@{/annonces/nouvelle}">Donner un objet</a></li>
                 <li>
                     <form th:action="@{/jetons}" method="post" class="en-ligne">
