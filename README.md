@@ -2,7 +2,7 @@
 
 TP Web Serveur — ISIMA — Yannick Loiseau.
 
-**Binôme : _<À COMPLÉTER : Prénom NOM 1, Prénom NOM 2>_**
+**Binôme : Imrane MOUMAD et Ibrahim EL HAOURARI**
 
 Application Web de dons d'objets entre particuliers : annonces (titre, description,
 état, date, zone, remise en main propre ou par envoi, mots-clés), recherche et
@@ -249,6 +249,27 @@ d'environnement :
 | `APP_NOTIFICATIONS_EMAIL_EXPEDITEUR`, `APP_NOTIFICATIONS_EMAIL_URL_BASE` | adresse d'expédition et adresse publique de l'application (liens du courriel) — obligatoires si le courriel est actif |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | serveur SMTP (propriétés standard `spring.mail.*`) |
 | `APP_SECURITE_CONNEXIONS_MAX_ECHECS`, `..._FENETRE`, `..._BLOCAGE` | limitation des connexions : échecs tolérés (5), fenêtre de comptage (`PT10M`), durée de verrouillage (`PT5M`) |
+
+### Réserver une annonce pour quelqu'un
+
+Le donneur réserve son annonce publiée pour un utilisateur précis :
+
+```http
+PATCH /annonces/42
+If-Match: "…"
+Content-Type: application/merge-patch+json
+
+{"statut": "RESERVEE", "reservePour": "lucie"}
+```
+
+La réponse porte `statut: RESERVEE` et `reservePour: "lucie"`. Lucie reçoit une
+notification `ANNONCE_RESERVEE` (et un courriel si l'envoi est actif) une fois la
+transaction validée. Repasser l'annonce à `PUBLIEE` efface le bénéficiaire ; `DONNEE` le
+conserve. Erreurs : `422` si le bénéficiaire est le donneur, si l'annonce est déjà
+réservée, ou si `reservePour` est donné sans `"statut": "RESERVEE"` ; `404` si le pseudo
+n'existe pas ; `409` si l'annonce n'est pas publiée. Depuis le navigateur, la page de
+l'annonce propose un champ « Réserver pour… » à côté du bouton de réservation (sans
+pseudo, l'annonce est réservée sans bénéficiaire, comme avant).
 
 ### Limitation des tentatives de connexion
 

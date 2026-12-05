@@ -452,8 +452,8 @@ commenté de `deploiement/nginx.conf` :
 
 ```nginx
 upstream plateforme {                # ni ip_hash ni cookie « sticky »
-    server instance-1:8080 max_fails=3 fail_timeout=10s;
-    server instance-2:8080 max_fails=3 fail_timeout=10s;
+    server instance-1:8080 max_fails=6 fail_timeout=5s;
+    server instance-2:8080 max_fails=6 fail_timeout=5s;
 }
 location /dons/ {
     proxy_pass http://plateforme/;   # le préfixe /dons est retiré…
@@ -475,9 +475,44 @@ base. La tâche de rattrapage des notifications n'est activée que sur une insta
 (`APP_NOTIFICATIONS_RATTRAPAGE_ACTIF`). Si elle tournait sur les deux, la contrainte
 d'unicité des notifications empêcherait tout doublon.
 
+## Vérification expérimentale
+
+La pile a été lancée avec Docker (PostgreSQL, deux instances, nginx) sur un seul poste.
+nginx ajoute `X-Instance` (instance qui a répondu) et `X-Cache-Statut`. Le script
+`scripts/charge/Charge.java` (JDK seul) simule 50 utilisateurs : liste, détail et
+recherche anonymes, puis `/moi` avec un jeton.
+
+| Constat | Résultat |
+|:----------------------------------------|:------------------------------------------------|
+| 200 requêtes non cacheables | 100 / 100 entre les deux instances |
+| même jeton sur les deux instances | 20 × `200`, aucune session à répliquer |
+| une instance arrêtée | toutes les requêtes en `200`, rejouées sur l'autre |
+| 2 instances, 30 s, JVM chaudes | 1 981 req/s, p50 7 ms, p95 106 ms, p99 172 ms, 0 erreur |
+| 2 instances, démarrage à froid, base neuve | 1 490 req/s, p95 158 ms, 0 erreur |
+| 1 instance, 30 s | 2 275 req/s, p50 6 ms, p95 80 ms, 0 erreur |
+| part servie par le cache nginx | environ 75 % ; `/moi` toujours transmis (`BYPASS`) |
+
+Deux enseignements. **Le test ne montre pas de gain de débit avec deux instances** :
+sur une machine unique, elles se disputent les mêmes cœurs que nginx, la base et le
+générateur de charge. Il prouve la répartition, l'absence d'état et la tolérance à la
+panne, pas la montée en charge réelle. Ensuite, le premier essai à froid a produit 4
+réponses `502` sur 50 168 : un pic de connexions sur des JVM non chauffées a dépassé le
+délai de connexion (2 s) et, avec `max_fails=3`, nginx a écarté **les deux** instances
+pendant 10 s. Le réglage actuel (`max_fails=6`, `fail_timeout=5s`, délai de 5 s) supprime
+le défaut. Le goulot est `/moi` (non cacheable, accès à la base) : p50 de 66 ms contre
+5 ms pour les pages servies par le cache.
+
 # Démarche suivie
 
-**Travail en binôme.** *<À COMPLÉTER : répartition du travail entre les deux membres.>*
+**Travail en binôme.** Le dépôt compte deux auteurs (`git shortlog`).
+
+| | Imrane MOUMAD | Ibrahim EL HAOURARI |
+|:--|:--------------------------------------|:--------------------------------------|
+| Socle | première ressource `/annonces` en TDD, historique `git`, fusion des deux branches dans `main` | architecture, domaine et migrations, sécurité sans état, API HAL / HAL-FORMS, requêtes conditionnelles et cache, interface HTML, photos, messagerie, tests fonctionnels, scripts, `docker-compose.prod.yml` et `nginx.conf`, première version de ce rapport |
+| Ajouts | intégration continue (GitHub Actions), notifications par courriel, client en ligne de commande, limitation des tentatives de connexion, réservation d'une annonce pour un bénéficiaire, vérification à deux instances, test de charge et réglage de nginx | |
+
+Chaque ajout a été développé sur une branche dédiée, en commençant par les tests
+(rouge, puis vert), puis fusionné dans `main` avec un commit de fusion.
 
 **Déroulé incrémental.** Le projet suit les 18 étapes du plan de conception, une
 étape par commit au format *conventional commits* : squelette, domaine et
@@ -522,6 +557,13 @@ ajoutées après ces étapes.
   c'est fait par la réponse (`POST`) ou par un `PATCH` explicite.
 - **Version de Spring Boot.** start.spring.io proposait Spring Boot 4 alors que le
   sujet impose la branche 3. Le `pom.xml` a été écrit à la main sur la 3.5.16.
+- **Deux chemins pour deviner un mot de passe.** HTTP Basic vérifie les mots de passe
+  comme `POST /jetons`. Limiter seulement le second aurait laissé le premier ouvert :
+  la limitation entoure donc le gestionnaire d'authentification partagé, et la chaîne
+  de sécurité est configurée pour l'utiliser explicitement.
+- **Chargement paresseux du bénéficiaire.** Le test fonctionnel de la réservation a
+  révélé que le bénéficiaire, chargé à la demande, n'était pas initialisé avant la
+  fermeture de la session (`open-in-view: false`) : il l'est avec les autres associations.
 
 # Tests
 
@@ -558,6 +600,20 @@ descend sous 80 % des lignes ; le plus bas est `web.lot`, à 82,8 %.
   (type S3, URL pré-signées), les métadonnées et l'URL `/annonces/{id}/photos/{id}`
   restant inchangées. Il manque aussi des vignettes : les listes affichent l'image
   d'origine, réduite par le navigateur, et l'ordre des photos ne se modifie pas.
+- **Limitation des connexions** : 5 échecs en 10 minutes verrouillent un couple pseudo +
+  adresse pendant 5 minutes (`429` et `Retry-After`). Les compteurs sont en mémoire et
+  propres à chaque instance : avec N instances, un attaquant dispose de N fois plus
+  d'essais (un compteur partagé, par exemple dans Redis, serait la suite logique).
+  Derrière nginx, l'adresse vue est celle du proxy tant que `X-Forwarded-For` n'est pas
+  pris en compte pour l'adresse distante. Une attaque répartie sur de nombreuses
+  adresses n'est pas arrêtée par cette seule protection.
+- **Réservation** : `PATCH /annonces/{id}` avec `{"statut":"RESERVEE","reservePour":"pseudo"}`
+  réserve l'annonce pour un bénéficiaire, qui reçoit une notification (et un courriel si
+  l'envoi est actif). Le pseudo du bénéficiaire apparaît dans la représentation publique
+  de l'annonce. Il n'y a ni acceptation par le bénéficiaire, ni expiration de la
+  réservation, ni file d'attente.
+- **Client en ligne de commande** : il couvre la recherche, la connexion et la
+  publication ; les favoris, les messages et les notifications restent à ajouter.
 - **Courriels** : `ExpediteurEmail` (Spring Mail, texte brut, lien absolu vers la ressource)
   est activé par `app.notifications.email.actif` ; par défaut, `ExpediteurJournal` se
   contente de journaliser. L'envoi a lieu dans la transaction de notification : une panne
@@ -572,7 +628,6 @@ descend sous 80 % des lignes ; le plus bas est `web.lot`, à 82,8 %.
   instance désignée.
 - **Changement de mot de passe** : il n'est pas encore exposé. Le mécanisme de
   révocation des jetons (`versionCompte`) est prêt et testé.
-- **Validation de la pile de production** : le profil `prod` est testé avec H2 en
-  mode PostgreSQL, et `docker-compose.prod.yml` a été validé
-  (`docker compose config`). L'exécution complète avec PostgreSQL et nginx reste à
-  mener sur une machine disposant de Docker.
+- **Montée en charge réelle** : la pile de production (PostgreSQL, deux instances, nginx)
+  a été exécutée et mesurée, mais sur une seule machine : le gain de débit d'une
+  répartition sur plusieurs machines n'est pas mesuré.
