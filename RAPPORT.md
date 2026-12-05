@@ -173,7 +173,7 @@ navigateur.
 | `/annonces/nouvelle`, `/annonces/{id}/editer` | GET | HTML | formulaires (affordances HTML) | 200, 401, 403 |
 
 Les paramètres de `GET /annonces` (`texte`, `codePostal`, `departement`, `etats`,
-`modeRemise`, `motsCles`, `uniquementEnLot`, `donneur`, `page`, `size` ≤ 100, `tri`)
+`modeRemise`, `motsCles`, `uniquementEnLot`, `donneur`, `page`, `size` au plus 100, `tri`)
 sont liés sur `CritereRecherche`, le même objet que celui qu'une recherche
 sauvegardée persiste. Seules les annonces `PUBLIEE` ou `RESERVEE` sont publiques.
 
@@ -569,11 +569,11 @@ ajoutées après ces étapes.
 
 | Niveau | Outils | Classes | Tests |
 |:--------------------------------------|:-----------------------------------|------:|------:|
-| unitaires (`unitaire/`) | JUnit 5, Mockito, sans Spring | 12 | 157 |
+| unitaires (`unitaire/`) | JUnit 5, Mockito, sans Spring | 22 | 232 |
 | dépôts (`depot/`) | `@DataJpaTest`, H2 + Flyway | 6 | 36 |
 | tranches web (`web/`) | `@WebMvcTest`, `@MockitoBean` | 4 | 51 |
-| fonctionnels (`fonctionnel/`) | `@SpringBootTest`, MockMvc, profil `test` | 26 | 206 |
-| **total** (`./mvnw verify`) | | **48** | **450** |
+| fonctionnels (`fonctionnel/`) | `@SpringBootTest`, MockMvc, profil `test` | 29 | 231 |
+| **total** (`./mvnw verify`) | | **61** | **550** |
 
 Traçabilité condensée :
 
@@ -588,9 +588,12 @@ Traçabilité condensée :
 | HTML serveur, clients variés, hypermédia | `ControleurAnnonceHtmlTest`, `NegociationContenuTest`, `HypermediaTest` |
 | BDD embarquée, profil production | `JeuDeDonneesDevTest`, `CorrespondanceSchemaTest`, `ProfilProductionTest` |
 | photos (droits, formats, tailles, cache, formulaire) | `PhotoTest`, `FormatPhotoTest`, `ServiceAnnonceTest` |
+| limitation des connexions | `LimiteurConnexionsTest`, `LimitationConnexionsTest` |
+| réservation pour un bénéficiaire | `ReservationAnnonceTest`, `ReservationTest`, `ServiceNotificationTest` |
+| client en ligne de commande | `ClientDonsTest`, `CliTest`, `ClientCliBoutEnBoutTest` |
 
-**Couverture** (JaCoCo, rapport dans `target/site/jacoco`) : 93,4 % des lignes et
-77,6 % des branches. `./mvnw verify` échoue si un paquetage `service*` ou `web*`
+**Couverture** (JaCoCo, rapport dans `target/site/jacoco`) : 93,5 % des lignes et
+79,3 % des branches. `./mvnw verify` échoue si un paquetage `service*` ou `web*`
 descend sous 80 % des lignes ; le plus bas est `web.lot`, à 82,8 %.
 
 # Limites et évolutions
