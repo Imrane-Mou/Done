@@ -96,6 +96,11 @@ public class Annonce extends EntiteBase {
     @JoinColumn(name = "donneur_id", nullable = false, updatable = false)
     private Utilisateur donneur;
 
+    /** Personne pour qui l'annonce est réservée ; renseigné seulement pendant (ou après) la réservation. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reservataire_id")
+    private Utilisateur reservataire;
+
     @Size(max = MAX_MOTS_CLES)
     @ManyToMany
     @JoinTable(name = "annonce_mot_cle",
@@ -157,8 +162,29 @@ public class Annonce extends EntiteBase {
         if (premierePublication) {
             datePublication = maintenant;
         }
+        if (cible == StatutAnnonce.PUBLIEE) {
+            reservataire = null;
+        }
         statut = cible;
         return premierePublication;
+    }
+
+    /**
+     * Réserve l'annonce publiée pour {@code beneficiaire}.
+     *
+     * @throws RegleMetierException         si le bénéficiaire est le donneur, ou si l'annonce est déjà réservée
+     * @throws TransitionInterditeException si l'annonce n'est pas publiée
+     */
+    public void reserverPour(Utilisateur beneficiaire, Instant maintenant) {
+        Objects.requireNonNull(beneficiaire, "beneficiaire");
+        if (beneficiaire == donneur || (beneficiaire.getId() != null && beneficiaire.getId().equals(donneur.getId()))) {
+            throw new RegleMetierException("Le donneur ne peut pas réserver sa propre annonce");
+        }
+        if (statut == StatutAnnonce.RESERVEE) {
+            throw new RegleMetierException("Cette annonce est déjà réservée");
+        }
+        changerStatut(StatutAnnonce.RESERVEE, maintenant);
+        reservataire = beneficiaire;
     }
 
     public void remplacerMotsCles(Collection<MotCle> nouveaux) {
@@ -265,6 +291,11 @@ public class Annonce extends EntiteBase {
 
     public Utilisateur getDonneur() {
         return donneur;
+    }
+
+    /** Bénéficiaire de la réservation, {@code null} si l'annonce n'est pas (ou plus) réservée pour quelqu'un. */
+    public Utilisateur getReservataire() {
+        return reservataire;
     }
 
     public Set<MotCle> getMotsCles() {
