@@ -7,7 +7,7 @@
 <body>
 <div id="contenu-page" class="etroit">
     <h1>Se connecter</h1>
-    <p class="erreurs" role="alert" th:if="${param.erreur != null}" th:text="#{erreur.identifiants}">
+    <p class="erreurs" role="alert" th:if="${param.erreur != null}" th:text="${param.erreur[0] == 'trop-de-tentatives'} ? #{erreur.trop-de-tentatives} : #{erreur.identifiants}">
         Pseudo ou mot de passe incorrect.
     </p>
     <!-- Aucune session : POST /jetons renvoie un cookie HttpOnly contenant un jeton signé. -->

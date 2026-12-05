@@ -1,7 +1,9 @@
 package fr.isima.web.dons.web.jeton;
 
 import fr.isima.web.dons.securite.CookieJeton;
+import fr.isima.web.dons.securite.PointEntreeNegocie;
 import fr.isima.web.dons.securite.ServiceJeton;
+import fr.isima.web.dons.securite.TropDeTentativesException;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.web.support.EcrivainProbleme;
 import fr.isima.web.dons.web.support.TypesMedias;
@@ -18,11 +20,13 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -87,7 +91,7 @@ public class ControleurJeton {
     /** Client programmatique : {@code 201} + {@code {jeton, expireLe}} + {@code Set-Cookie}. */
     @PostMapping(value = "/jetons", consumes = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<?> creer(@Valid @RequestBody DemandeJeton demande, HttpServletRequest requete) {
-        return authentifier(demande)
+        return authentifier(demande, requete)
                 .<ResponseEntity<?>>map(utilisateur -> jetonCree(utilisateur, requete))
                 .orElseGet(() -> refus(requete));
     }
@@ -102,7 +106,7 @@ public class ControleurJeton {
                                                    HttpServletRequest requete) {
         boolean navigateur = TypesMedias.prefereHtml(requete);
         Optional<UtilisateurAuthentifie> utilisateur =
-                erreurs.hasErrors() ? Optional.empty() : authentifier(demande);
+                erreurs.hasErrors() ? Optional.empty() : authentifier(demande, requete);
         if (utilisateur.isEmpty()) {
             if (navigateur) {
                 return voirAutre(retourConnexion(cheminLocal(retour))).build();
@@ -141,14 +145,39 @@ public class ControleurJeton {
         return "utilisateur/connexion";
     }
 
-    private Optional<UtilisateurAuthentifie> authentifier(DemandeJeton demande) {
+    /** {@link TropDeTentativesException} n'est pas capturée : voir {@link #tropDeTentatives}. */
+    private Optional<UtilisateurAuthentifie> authentifier(DemandeJeton demande, HttpServletRequest requete) {
+        var identifiants = UsernamePasswordAuthenticationToken.unauthenticated(
+                demande.pseudoNormalise(), demande.getMotDePasse());
+        identifiants.setDetails(new WebAuthenticationDetailsSource().buildDetails(requete));
         try {
-            var authentification = gestionnaireAuthentification.authenticate(
-                    UsernamePasswordAuthenticationToken.unauthenticated(demande.pseudoNormalise(), demande.getMotDePasse()));
+            var authentification = gestionnaireAuthentification.authenticate(identifiants);
             return Optional.of((UtilisateurAuthentifie) authentification.getPrincipal());
+        } catch (TropDeTentativesException e) {
+            throw e;
         } catch (AuthenticationException e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Verrouillage après trop d'échecs : {@code 429} + {@code Retry-After}, ou retour au formulaire
+     * (avec message) pour un navigateur qui soumet le formulaire de connexion.
+     */
+    @ExceptionHandler(TropDeTentativesException.class)
+    ResponseEntity<?> tropDeTentatives(TropDeTentativesException exception, HttpServletRequest requete) {
+        if (TypesMedias.estSoumissionFormulaire(requete)) {
+            return voirAutre(retourConnexion(cheminLocal(requete.getParameter("retour")), "trop-de-tentatives"))
+                    .build();
+        }
+        long secondes = PointEntreeNegocie.secondes(exception);
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, String.valueOf(secondes))
+                .cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+                .body(EcrivainProbleme.creer(requete, HttpStatus.TOO_MANY_REQUESTS, "trop-de-tentatives",
+                        "Trop de tentatives de connexion",
+                        "Trop d'échecs de connexion ; réessayez dans " + secondes + " secondes."));
     }
 
     private ResponseEntity<ReponseJeton> jetonCree(UtilisateurAuthentifie utilisateur, HttpServletRequest requete) {
@@ -186,8 +215,12 @@ public class ControleurJeton {
 
     /** Formulaire de connexion avec le motif d'échec ; {@code retour} est encodé intégralement. */
     private static URI retourConnexion(String retour) {
+        return retourConnexion(retour, "identifiants");
+    }
+
+    private static URI retourConnexion(String retour, String motif) {
         var cible = ServletUriComponentsBuilder.fromCurrentContextPath().path("/connexion")
-                .queryParam("erreur", "identifiants");
+                .queryParam("erreur", motif);
         if (retour == null) {
             return cible.build().toUri();
         }

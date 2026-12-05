@@ -94,6 +94,9 @@ public final class CatalogueDocumentation {
         erreur("authentification-requise", "Authentification requise", "401",
                 "Obtenez un jeton par POST /jetons puis envoyez-le dans l'en-tête Authorization: Bearer.");
         erreur("identifiants-invalides", "Identifiants invalides", "401", "Pseudo ou mot de passe incorrect.");
+        erreur("trop-de-tentatives", "Trop de tentatives de connexion", "429",
+                "Trop d'échecs de connexion pour ce pseudo depuis cette adresse ; réessayez après le délai "
+                + "indiqué par l'en-tête Retry-After.");
         erreur("representation-indisponible", "Représentation indisponible", "406",
                 "Aucune représentation ne correspond à l'en-tête Accept (HTML, HAL, HAL-FORMS ou JSON).");
         erreur("methode-non-autorisee", "Méthode non autorisée", "405",

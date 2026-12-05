@@ -2,6 +2,7 @@ package fr.isima.web.dons.config;
 
 import jakarta.annotation.PostConstruct;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -70,6 +71,13 @@ public class ProprietesApplication implements EnvironmentAware {
         /** Attribut {@code Secure} du cookie de jeton (vrai derrière HTTPS, en production). */
         private boolean cookieSecurise;
 
+        @Valid
+        private final Connexions connexions = new Connexions();
+
+        public Connexions getConnexions() {
+            return connexions;
+        }
+
         public String getCleSecrete() {
             return cleSecrete;
         }
@@ -92,6 +100,58 @@ public class ProprietesApplication implements EnvironmentAware {
 
         public void setCookieSecurise(boolean cookieSecurise) {
             this.cookieSecurise = cookieSecurise;
+        }
+    }
+
+    /** Limitation des tentatives de connexion (compteurs en mémoire, propres à chaque instance). */
+    public static class Connexions {
+
+        /** Échecs tolérés dans la fenêtre avant verrouillage. */
+        @Min(1)
+        private int maxEchecs = 5;
+
+        /** Durée pendant laquelle les échecs s'accumulent. */
+        @NotNull
+        private Duration fenetre = Duration.ofMinutes(10);
+
+        /** Durée de verrouillage une fois la limite atteinte. */
+        @NotNull
+        private Duration blocage = Duration.ofMinutes(5);
+
+        /** Nombre maximal de clés suivies (borne la mémoire). */
+        @Min(1)
+        private int capacite = 10_000;
+
+        public int getMaxEchecs() {
+            return maxEchecs;
+        }
+
+        public void setMaxEchecs(int maxEchecs) {
+            this.maxEchecs = maxEchecs;
+        }
+
+        public Duration getFenetre() {
+            return fenetre;
+        }
+
+        public void setFenetre(Duration fenetre) {
+            this.fenetre = fenetre;
+        }
+
+        public Duration getBlocage() {
+            return blocage;
+        }
+
+        public void setBlocage(Duration blocage) {
+            this.blocage = blocage;
+        }
+
+        public int getCapacite() {
+            return capacite;
+        }
+
+        public void setCapacite(int capacite) {
+            this.capacite = capacite;
         }
     }
 

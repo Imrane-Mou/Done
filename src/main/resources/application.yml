@@ -70,6 +70,12 @@ app:
   securite:
     cle-secrete: ${CLE_SECRETE:cle-de-developpement-a-ne-jamais-utiliser-en-production}
     duree-jeton: PT1H
+    # Limitation des tentatives de connexion (par pseudo + adresse, en mémoire, par instance).
+    connexions:
+      max-echecs: 5
+      fenetre: PT10M
+      blocage: PT5M
+      capacite: 10000
   notifications:
     rattrapage:
       actif: false
