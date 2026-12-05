@@ -39,6 +39,13 @@ public class PointEntreeNegocie implements AuthenticationEntryPoint {
     @Override
     public void commence(HttpServletRequest requete, HttpServletResponse reponse,
                          AuthenticationException exception) throws IOException {
+        if (exception instanceof TropDeTentativesException limite) {
+            reponse.setHeader(HttpHeaders.RETRY_AFTER, String.valueOf(secondes(limite)));
+            ecrivain.ecrire(requete, reponse, HttpStatus.TOO_MANY_REQUESTS, "trop-de-tentatives",
+                    "Trop de tentatives de connexion",
+                    "Trop d'échecs de connexion ; réessayez dans " + secondes(limite) + " secondes.");
+            return;
+        }
         if (TypesMedias.prefereHtml(requete) && !(exception instanceof JetonInvalideException)) {
             rediriger(requete, reponse);
             return;
@@ -53,6 +60,11 @@ public class PointEntreeNegocie implements AuthenticationEntryPoint {
                   + "puis envoyez-le dans l'en-tête Authorization: Bearer.";
         ecrivain.ecrire(requete, reponse, HttpStatus.UNAUTHORIZED, "authentification-requise",
                 "Authentification requise", detail);
+    }
+
+    /** Délai d'attente en secondes entières, arrondi au-dessus (au moins 1). */
+    public static long secondes(TropDeTentativesException exception) {
+        return Math.max(1, (exception.delai().toMillis() + 999) / 1000);
     }
 
     private static void rediriger(HttpServletRequest requete, HttpServletResponse reponse) {
