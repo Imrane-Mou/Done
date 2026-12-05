@@ -299,11 +299,11 @@ répartition par instance et statuts du cache.
 - **Pas de gain avec 2 instances ici** : tout tourne sur la même machine, les deux instances se
   disputent les mêmes cœurs. Le test prouve la répartition, l'absence d'état et la tolérance à
   la panne, pas le gain de débit d'une vraie montée en charge (qui demande des machines distinctes).
-- **Premier lancement à froid** : 4 réponses 502 sur 50 168 requêtes. Un pic de 50 connexions
-  simultanées sur des JVM non chauffées a fait dépasser le délai de connexion (2 s) ; avec
-  `max_fails=3`, nginx a écarté les deux instances 10 s. Une seconde exécution, à chaud, n'en a
-  aucun. Atténuations possibles : sonde de disponibilité avant d'ouvrir le trafic, `max_fails`
-  plus tolérant, échauffement.
+- **Premier lancement à froid** : avec `max_fails=3, fail_timeout=10s` et un délai de connexion de 2 s,
+  un pic de 50 connexions simultanées sur des JVM non chauffées a fait écarter les deux instances
+  (4 réponses 502 sur 50 168). `deploiement/nginx.conf` est maintenant plus tolérant
+  (`max_fails=6, fail_timeout=5s`, délai de connexion 5 s) : même test depuis une base neuve,
+  1 490 req/s, 0 erreur. Le débit à froid est plus bas qu'à chaud (1 981 req/s).
 - Le goulot est `/moi` (non cacheable, accès base) : p50 66 ms contre 5 ms pour les pages en cache.
 
 ### Notifications par courriel
