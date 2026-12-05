@@ -78,6 +78,13 @@ public class Notification extends EntiteBase {
         return notification;
     }
 
+    /** L'annonce a été réservée pour le destinataire. */
+    public static Notification annonceReservee(Utilisateur destinataire, Annonce annonce) {
+        Notification notification = new Notification(destinataire, TypeNotification.ANNONCE_RESERVEE);
+        notification.annonce = annonce;
+        return notification;
+    }
+
     public void marquerLue() {
         this.lue = true;
     }

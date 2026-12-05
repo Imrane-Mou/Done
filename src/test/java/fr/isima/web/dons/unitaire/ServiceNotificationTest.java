@@ -165,6 +165,38 @@ class ServiceNotificationTest {
     }
 
     @Test
+    void annonceReservee_lebeneficiaireEstNotifieEtLeCourrierExpedie() {
+        avecId(lucie, 2L);
+        when(depotUtilisateur.findById(2L)).thenReturn(Optional.of(lucie));
+
+        assertThat(service.notifierReservation(42L, 2L)).isTrue();
+
+        ArgumentCaptor<Notification> capture = ArgumentCaptor.forClass(Notification.class);
+        verify(depot).save(capture.capture());
+        assertThat(capture.getValue().getType()).isEqualTo(TypeNotification.ANNONCE_RESERVEE);
+        assertThat(capture.getValue().getDestinataire()).isEqualTo(lucie);
+        assertThat(capture.getValue().getAnnonce()).isEqualTo(annonce);
+        verify(expediteur).expedier(capture.getValue());
+    }
+
+    @Test
+    void annonceReservee_notificationsDuCompteDesactivees_aucune() {
+        lucie.activerNotifications(false);
+        when(depotUtilisateur.findById(2L)).thenReturn(Optional.of(lucie));
+
+        assertThat(service.notifierReservation(42L, 2L)).isFalse();
+        verify(depot, never()).save(any());
+    }
+
+    @Test
+    void ecouteurReservation_echecJournaliseSansAnnulerLaReservation() {
+        when(depotAnnonce.findById(42L)).thenThrow(new IllegalStateException("base indisponible"));
+
+        assertThatCode(() -> service.surAnnonceReservee(
+                new fr.isima.web.dons.service.evenement.AnnonceReservee(42L, 2L))).doesNotThrowAnyException();
+    }
+
+    @Test
     void annonceDisparue_aucune() {
         when(depotAnnonce.findById(7L)).thenReturn(Optional.empty());
         assertThat(service.notifierPourAnnonce(7L)).isZero();

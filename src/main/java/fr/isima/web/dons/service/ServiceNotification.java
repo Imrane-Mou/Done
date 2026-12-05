@@ -11,6 +11,7 @@ import fr.isima.web.dons.domaine.Notification;
 import fr.isima.web.dons.domaine.RechercheSauvegardee;
 import fr.isima.web.dons.domaine.Utilisateur;
 import fr.isima.web.dons.service.evenement.AnnoncePubliee;
+import fr.isima.web.dons.service.evenement.AnnonceReservee;
 import fr.isima.web.dons.service.evenement.MessageEnvoye;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -94,6 +95,29 @@ public class ServiceNotification {
         } catch (RuntimeException e) {
             JOURNAL.error("Échec de la notification du message {}", evenement.messageId(), e);
         }
+    }
+
+    /** Une annonce vient d'être réservée : le bénéficiaire est prévenu (même logique d'échec que ci-dessus). */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void surAnnonceReservee(AnnonceReservee evenement) {
+        try {
+            notifierReservation(evenement.annonceId(), evenement.beneficiaireId());
+        } catch (RuntimeException e) {
+            JOURNAL.error("Échec de la notification de la réservation de l'annonce {}", evenement.annonceId(), e);
+        }
+    }
+
+    /** @return vrai si une notification a été créée (le bénéficiaire peut l'avoir désactivée sur son compte) */
+    @Transactional
+    public boolean notifierReservation(Long annonceId, Long beneficiaireId) {
+        Annonce annonce = depotAnnonce.findById(annonceId).orElse(null);
+        Utilisateur beneficiaire = depotUtilisateur.findById(beneficiaireId).orElse(null);
+        if (annonce == null || beneficiaire == null || !beneficiaire.isNotificationsActivees()) {
+            return false;
+        }
+        expediteur.expedier(depot.save(Notification.annonceReservee(beneficiaire, annonce)));
+        return true;
     }
 
     @Transactional

@@ -87,6 +87,18 @@ class ExpediteurEmailTest {
     }
 
     @Test
+    void annonceReservee_courrierAuBeneficiaireAvecLeLienDeLAnnonce() {
+        expediteur.expedier(Notification.annonceReservee(lucie, annonce));
+
+        SimpleMailMessage message = courrierEnvoye();
+        assertThat(message.getTo()).containsExactly("lucie@exemple.fr");
+        assertThat(message.getSubject()).containsIgnoringCase("réservée").contains("Vélo de ville");
+        assertThat(message.getText())
+                .contains("Lucie")
+                .contains(URL_BASE + "/annonces/42");
+    }
+
+    @Test
     void nouveauMessage_courrierAdresseAuDestinataireAvecLeLienDeLaConversation() {
         Conversation conversation = avecId(Conversation.surAnnonce(annonce, lucie), 7L);
 

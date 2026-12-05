@@ -50,6 +50,13 @@ public class ExpediteurEmail implements ExpediteurNotification {
                         + "recherche sauvegardée.\n\n"
                         + "Voir l'annonce : " + urlBase + "/annonces/" + notification.getAnnonce().getId() + "\n");
             }
+            case ANNONCE_RESERVEE -> {
+                message.setSubject("Annonce réservée pour vous : « " + notification.getAnnonce().getTitre() + " »");
+                message.setText("Bonjour " + destinataire.getNomAffichage() + ",\n\n"
+                        + "L'annonce « " + notification.getAnnonce().getTitre() + " » a été réservée pour vous par "
+                        + notification.getAnnonce().getDonneur().getNomAffichage() + ".\n\n"
+                        + "Voir l'annonce : " + urlBase + "/annonces/" + notification.getAnnonce().getId() + "\n");
+            }
             case NOUVEAU_MESSAGE -> {
                 message.setSubject("Vous avez reçu un nouveau message");
                 message.setText("Bonjour " + destinataire.getNomAffichage() + ",\n\n"
