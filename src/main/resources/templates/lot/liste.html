@@ -19,7 +19,8 @@
                 <span th:text="${lot.nombreAnnonces == 1} ? '1 objet' : |${lot.nombreAnnonces} objets|">3 objets</span> ·
                 <span th:text="${lot.donneurNomAffichage}">Marie</span>
             </p>
-            <p th:if="${lot.statut.name() != 'OUVERT'}" class="pastille" th:text="${lot.statut.libelle}">Réservé</p>
+            <p th:if="${lot.statut.name() != 'OUVERT'}" class="pastille"
+               th:classappend="'statut-' + ${lot.statut.name().toLowerCase()}" th:text="${lot.statut.libelle}">Réservé</p>
             <p class="carte-date">Créé le <time th:datetime="${lot.dateCreation}" th:text="${@dates.jour(lot.dateCreation)}">1 janvier</time></p>
         </article>
     </div>
