@@ -24,6 +24,7 @@
     --sur-accent: #111111;
     --soleil: #ffe14d;
     --focus: #2f5bff;
+    --surligne: #ffe14d;
     --danger: #b3261e;
     --erreur-fond: #ffe3df;
     --succes-fond: #d7f5dd;
@@ -48,8 +49,9 @@
     --police-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
 }
 
+/* Thème sombre : choix explicite (data-theme) ou, à défaut de choix, préférence du système. */
 @media (prefers-color-scheme: dark) {
-    :root {
+    :root:not([data-theme="light"]) {
         --encre: #f4f3ec;
         --encre-douce: #c3c2b8;
         --fond: #151514;
@@ -61,11 +63,31 @@
         --accent-fonce: #ffa070;
         --accent-clair: #3d2216;
         --focus: #ffe14d;
+    --surligne: #8a3a12;
         --danger: #ff8f84;
         --erreur-fond: #3d1c19;
         --succes-fond: #173b21;
     }
 }
+:root[data-theme="dark"] {
+    --encre: #f4f3ec;
+    --encre-douce: #c3c2b8;
+    --fond: #151514;
+    --surface: #1f1f1d;
+    --surface-2: #272725;
+    --bordure: #f4f3ec;
+    --bordure-douce: #4a4a45;
+    --accent: #ff7a3d;
+    --accent-fonce: #ffa070;
+    --accent-clair: #3d2216;
+    --focus: #ffe14d;
+    --surligne: #8a3a12;
+    --danger: #ff8f84;
+    --erreur-fond: #3d1c19;
+    --succes-fond: #173b21;
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -129,6 +151,10 @@ h3 { font-size: 1.15rem; }
 .menu a:not(.bouton):hover, .menu button.lien:hover { background: var(--soleil); color: #111111; border-color: #111111; }
 .menu a[aria-current="page"] { background: var(--encre); color: var(--fond); border-color: var(--encre); }
 .menu a[aria-current="page"]:hover { background: var(--encre); color: var(--fond); }
+
+button.bascule-theme { font: inherit; font-size: .85rem; font-weight: 700; padding: .3rem .75rem; border: var(--epais) solid var(--bordure); border-radius: var(--rayon-petit); background: var(--surface); color: var(--encre); cursor: pointer; box-shadow: 2px 2px 0 var(--bordure); }
+button.bascule-theme:hover { background: var(--soleil); color: #111111; border-color: #111111; box-shadow: 2px 2px 0 #111111; }
+button.bascule-theme[hidden] { display: none; }
 
 .pied { background: var(--encre); color: var(--fond); font-size: .9rem; padding-block: 1.5rem; }
 .pied p { margin-block: 0; font-family: var(--police-mono); text-transform: uppercase; letter-spacing: .04em; font-size: .8rem; }
@@ -231,9 +257,7 @@ input:focus, select:focus, textarea:focus { outline: none; box-shadow: 4px 4px 0
 @keyframes defile { to { transform: translateX(-50%); } }
 
 .titre-section { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; margin-bottom: var(--espace); }
-.titre-section h2 { margin: 0; display: inline; background: linear-gradient(transparent 58%, var(--soleil) 58% 92%, transparent 92%); color: var(--encre); padding-inline: .15em; }
-@media (prefers-color-scheme: dark) { .titre-section h2 { color: var(--encre); background: linear-gradient(transparent 58%, #8a3a12 58% 92%, transparent 92%); } }
-@media (prefers-color-scheme: light) { .titre-section h2 { color: #111111; } }
+.titre-section h2 { margin: 0; display: inline; background: linear-gradient(transparent 58%, var(--surligne) 58% 92%, transparent 92%); color: var(--encre); padding-inline: .15em; }
 
 .etapes { list-style: none; margin: calc(var(--espace) * 3.5) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1.25rem; counter-reset: etape; }
 .etapes li { counter-increment: etape; position: relative; background: var(--surface); border: var(--epais) solid var(--bordure); border-radius: var(--rayon); padding: 1.4rem 1.2rem 1.2rem; box-shadow: var(--ombre); }
