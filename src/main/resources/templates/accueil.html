@@ -7,7 +7,7 @@
 <body>
 <div id="contenu-page">
     <section class="bandeau">
-        <h1>Donnez une seconde vie à vos objets</h1>
+        <h1>Donnez. Ne jetez pas.</h1>
         <p>Meubles, vêtements, livres, outils… Publiez gratuitement ce dont vous n'avez plus besoin,
             ou trouvez près de chez vous ce que d'autres donnent.</p>
         <form th:action="@{/annonces}" method="get" class="recherche-rapide" role="search">
@@ -21,17 +21,31 @@
         </p>
     </section>
 
+    <div class="defilement" aria-hidden="true">
+        <p><span>Meubles</span><span>Vêtements</span><span>Livres</span><span>Outils</span><span>Jouets</span><span>Vélos</span><span>Vaisselle</span>
+            <span>Meubles</span><span>Vêtements</span><span>Livres</span><span>Outils</span><span>Jouets</span><span>Vélos</span><span>Vaisselle</span></p>
+    </div>
+
     <section aria-labelledby="titre-dernieres">
-        <h2 id="titre-dernieres">Dernières annonces</h2>
+        <div class="titre-section">
+            <h2 id="titre-dernieres">Dernières annonces</h2>
+            <a th:if="${totalAnnonces > annonces.size()}" th:href="@{/annonces}" th:text="|Voir les ${totalAnnonces} annonces →|">Voir toutes les annonces</a>
+        </div>
         <p th:if="${annonces.isEmpty()}" class="vide">Aucune annonce pour l'instant.</p>
         <div class="grille">
             <th:block th:each="annonce : ${annonces}">
                 <article th:replace="~{fragments/carte-annonce :: carte(${annonce})}"></article>
             </th:block>
         </div>
-        <p th:if="${totalAnnonces > annonces.size()}">
-            <a th:href="@{/annonces}" th:text="|Voir les ${totalAnnonces} annonces|">Voir toutes les annonces</a>
-        </p>
+    </section>
+
+    <section aria-labelledby="titre-etapes">
+        <h2 id="titre-etapes" class="etapes-titre" hidden>Comment ça marche</h2>
+        <ol class="etapes" aria-labelledby="titre-etapes">
+            <li><h3>Publiez</h3><p>Un titre, une photo, une ville : votre annonce est en ligne en quelques instants.</p></li>
+            <li><h3>Échangez</h3><p>Les personnes intéressées vous écrivent par la messagerie intégrée.</p></li>
+            <li><h3>Remettez</h3><p>Convenez d'une remise en main propre, puis marquez l'objet comme donné.</p></li>
+        </ol>
     </section>
 </div>
 </body>
