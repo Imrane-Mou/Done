@@ -8,22 +8,22 @@
 :root {
     color-scheme: light dark;
 
-    --encre: #1b2620;
-    --encre-douce: #51605a;
-    --fond: #f4f3ee;
+    --encre: #14231f;
+    --encre-douce: #3a4f4a;
+    --fond: #f3f6f5;
     --surface: #ffffff;
-    --surface-2: #faf9f5;
-    --bordure: #dcd9ce;
-    --accent: #1f6f50;
-    --accent-fonce: #164f39;
-    --accent-clair: #e3f2ea;
+    --surface-2: #f8fbfa;
+    --bordure: #dbe5e2;
+    --accent: #0f766e;
+    --accent-fonce: #0a4a44;
+    --accent-clair: #e3f2ef;
     --sur-accent: #ffffff;
-    --soleil: #e9a825;
+    --soleil: #f5b942;
     --danger: #a33a2c;
     --erreur-fond: #fbe9e6;
     --succes-fond: #e3f2ea;
-    --hero-debut: #e3f2ea;
-    --hero-fin: #fbf1d4;
+    --hero-debut: #0f3d38;
+    --hero-fin: #0f5f58;
 
     --reserve-fond: #fdeccb; --reserve-texte: #6b4a05;
     --donne-fond: #d9ecdf;   --donne-texte: #14502f;
@@ -32,7 +32,7 @@
     --lot-fond: #dfe8f3;     --lot-texte: #2b4a73;
     --favori-fond: #fbefc5;  --favori-texte: #5e4608;
 
-    --rayon: 12px;
+    --rayon: 16px;
     --rayon-petit: 8px;
     --espace: 1rem;
     --ombre: 0 1px 2px rgb(20 40 30 / .06), 0 4px 14px rgb(20 40 30 / .06);
@@ -47,16 +47,16 @@
         --surface: #19231e;
         --surface-2: #1e2a24;
         --bordure: #33433b;
-        --accent: #62c597;
-        --accent-fonce: #8bdcb4;
+        --accent: #4fd1c0;
+        --accent-fonce: #8fe6da;
         --accent-clair: #1f3a2e;
-        --sur-accent: #0d1a13;
+        --sur-accent: #06201c;
         --soleil: #f0b83f;
         --danger: #ff9b8b;
         --erreur-fond: #3a1f1b;
         --succes-fond: #1f3a2e;
-        --hero-debut: #19332a;
-        --hero-fin: #2e2813;
+        --hero-debut: #0b2d29;
+        --hero-fin: #0f433d;
 
         --reserve-fond: #3d2f10; --reserve-texte: #f6d58b;
         --donne-fond: #1d3b2b;   --donne-texte: #a5e3c1;
@@ -92,7 +92,7 @@ a { color: var(--accent); text-underline-offset: .18em; }
 a:hover { color: var(--accent-fonce); }
 :focus-visible { outline: 3px solid var(--soleil); outline-offset: 2px; border-radius: 4px; }
 
-h1, h2, h3 { line-height: 1.2; letter-spacing: -.01em; }
+h1, h2, h3 { line-height: 1.15; letter-spacing: -.02em; font-family: "Bricolage Grotesque", "Avenir Next", "Segoe UI Variable Display", system-ui, sans-serif; font-weight: 700; }
 h1 { font-size: clamp(1.7rem, 1.2rem + 2vw, 2.4rem); margin-top: 0; }
 h2 { font-size: 1.35rem; }
 
@@ -201,11 +201,14 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 }
 /* Décor : deux disques translucides, sans image. */
 .bandeau::before, .bandeau::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; }
-.bandeau::before { width: 18rem; height: 18rem; right: -5rem; top: -7rem; background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.bandeau::before { width: 18rem; height: 18rem; right: -5rem; top: -7rem; background: color-mix(in srgb, #4fd1c0 14%, transparent); }
 .bandeau::after { width: 11rem; height: 11rem; right: 8rem; bottom: -6rem; background: color-mix(in srgb, var(--soleil) 26%, transparent); }
 .bandeau > * { position: relative; z-index: 1; }
-.bandeau h1 { max-width: 20ch; margin-bottom: .6rem; }
-.bandeau > p { max-width: 46rem; color: var(--encre-douce); font-size: 1.05rem; }
+.bandeau { color: #ffffff; border-color: transparent; }
+.bandeau h1 { max-width: 20ch; margin-bottom: .6rem; color: #ffffff; }
+.bandeau > p { max-width: 46rem; color: #cfe6e2; font-size: 1.05rem; }
+.bandeau .bouton { background: var(--soleil); border-color: var(--soleil); color: #2b1d00; }
+.bandeau .bouton:hover { background: #ffd070; border-color: #ffd070; color: #2b1d00; }
 .recherche-rapide {
     display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
     background: var(--surface); border: 1px solid var(--bordure); border-radius: 999px;
