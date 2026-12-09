@@ -99,6 +99,21 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
     }
 
     @Test
+    void basculeDeTheme_boutonEtScriptPublicsEtVersionnes() throws Exception {
+        String page = mvc.perform(get("/annonces").accept(MediaType.TEXT_HTML))
+                .andExpect(content().string(containsString("id=\"bascule-theme\"")))
+                .andReturn().getResponse().getContentAsString();
+        String js = page.replaceAll("(?s).*src=\"(/js/theme-[0-9a-f]+\\.js)\".*", "$1");
+        assertThat(js).startsWith("/js/theme-");
+
+        // Public (même sans jeton) et cacheable longtemps, comme la feuille de style.
+        mvc.perform(get(js))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=31536000")))
+                .andExpect(content().string(containsString("localStorage")));
+    }
+
+    @Test
     void detail_html_conditionnel304() throws Exception {
         Long id = depotAnnonce.findAll().getFirst().getId();
         MvcResult premiere = mvc.perform(get("/annonces/" + id).accept(MediaType.TEXT_HTML))

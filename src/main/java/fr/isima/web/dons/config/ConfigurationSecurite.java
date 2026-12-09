@@ -59,7 +59,7 @@ public class ConfigurationSecurite {
     private static final String[] LECTURE_PUBLIQUE = {
             "/", "/annonces", "/annonces/**", "/lots", "/lots/**", "/utilisateurs/**",
             "/mots-cles", "/zones", "/documentation", "/documentation/**", "/inscription", "/connexion",
-            "/css/**", "/favicon.ico", "/error"
+            "/css/**", "/js/**", "/favicon.ico", "/error"
     };
 
     /** Formulaires HTML d'écriture : réservés aux utilisateurs connectés. */
