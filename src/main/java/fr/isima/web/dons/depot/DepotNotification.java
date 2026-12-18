@@ -25,10 +25,6 @@ public interface DepotNotification extends JpaRepository<Notification, Long> {
     boolean existsByDestinataireIdAndConversationIdAndLueFalse(Long destinataireId, Long conversationId);
 
     @Modifying(flushAutomatically = true, clearAutomatically = true)
-    @Query("update Notification n set n.lue = true, n.version = n.version + 1 where n.destinataire.id = :destinataireId and n.lue = false")
-    int marquerToutesLues(@Param("destinataireId") Long destinataireId);
-
-    @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("delete from Notification n where n.destinataire.id = :destinataireId")
     int supprimerToutes(@Param("destinataireId") Long destinataireId);
 }

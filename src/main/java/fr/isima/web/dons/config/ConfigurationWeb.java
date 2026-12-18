@@ -39,11 +39,6 @@ import static org.springframework.web.accept.ContentNegotiationStrategy.MEDIA_TY
 public class ConfigurationWeb implements WebMvcConfigurer {
 
     /**
-     * Valeurs possibles des propriétés énumérées des affordances HAL-FORMS
-     * ({@code "options": {"inline": [...]}}) : un client peut construire ses
-     * listes de choix sans connaître les énumérations du serveur.
-     */
-    /**
      * HAL : {@code application/json} reste un alias de HAL (un client naïf reçoit du HAL
      * valide) ; {@code curies} et {@code photo} sont toujours rendus sous forme de
      * tableau (même forme qu'il y ait une photo ou plusieurs).
@@ -56,6 +51,11 @@ public class ConfigurationWeb implements WebMvcConfigurer {
                 .withRenderSingleLinksFor(LinkRelation.of("photo"), HalConfiguration.RenderSingleLinks.AS_ARRAY);
     }
 
+    /**
+     * Valeurs possibles des propriétés énumérées des affordances HAL-FORMS
+     * ({@code "options": {"inline": [...]}}) : un client peut construire ses
+     * listes de choix sans connaître les énumérations du serveur.
+     */
     @Bean
     HalFormsConfiguration configurationHalForms(HalConfiguration configurationHal) {
         HalFormsConfiguration configuration = new HalFormsConfiguration(configurationHal);
