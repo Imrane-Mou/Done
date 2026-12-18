@@ -137,6 +137,9 @@ public class ConfigurationSecurite {
                         .accessDeniedHandler(gestionnaireAccesRefuse))
                 .authorizeHttpRequests(a -> {
                     a.dispatcherTypeMatchers(DispatcherType.ERROR, DispatcherType.FORWARD).permitAll();
+                    // OPTIONS décrit les méthodes d'une ressource (Allow) sans rien exécuter ni exposer :
+                    // public, y compris pour une ressource protégée.
+                    a.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll();
                     if (consoleH2) {
                         a.requestMatchers(PathRequest.toH2Console()).permitAll();
                     }

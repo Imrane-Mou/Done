@@ -14,8 +14,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -88,6 +91,23 @@ class AutorisationsTest extends TestFonctionnelBase {
                 "/utilisateurs/marie", "/mots-cles", "/zones"}) {
             mvc.perform(get(url).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk());
         }
+    }
+
+    /**
+     * {@code OPTIONS} décrit les méthodes d'une ressource ({@code Allow}) sans rien exécuter ni
+     * exposer : il est public, y compris sur une ressource protégée.
+     */
+    @Test
+    void options_public_200AvecAllow() throws Exception {
+        mvc.perform(options("/annonces/" + publiee.getId()))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ALLOW,
+                        allOf(containsString("GET"), containsString("PUT"), containsString("PATCH"), containsString("DELETE"))));
+        mvc.perform(options("/moi"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ALLOW, allOf(containsString("GET"), containsString("PATCH"))));
+        mvc.perform(options("/conversations/" + conversation).header(HttpHeaders.AUTHORIZATION, bearer("karim")))
+                .andExpect(status().isOk());
     }
 
     @Test
