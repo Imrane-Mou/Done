@@ -200,4 +200,17 @@ class ConditionnelTest {
         assertThat(attendue.versions()).isEmpty();
         assertThatThrownBy(() -> attendue.verifier(7L)).isInstanceOf(VersionPerimeeException.class);
     }
+
+    /** Un nombre trop long pour un {@code long} ne désigne aucune version : 412, pas une erreur 500. */
+    @Test
+    void versionAttendue_nombreTropLongPourUnLong_aucuneVersionSansErreur() {
+        MockHttpServletRequest requete = new MockHttpServletRequest();
+        requete.addHeader(HttpHeaders.IF_MATCH,
+                "\"annonce-42-99999999999999999999999-hal\", \"annonce-99999999999999999999999-7-hal\"");
+
+        VersionAttendue attendue = Conditionnel.versionAttendue(requete, "annonce", 42L);
+
+        assertThat(attendue.versions()).isEmpty();
+        assertThatThrownBy(() -> attendue.verifier(7L)).isInstanceOf(VersionPerimeeException.class);
+    }
 }

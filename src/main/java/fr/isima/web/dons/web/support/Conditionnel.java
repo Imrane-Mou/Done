@@ -47,8 +47,12 @@ import java.util.stream.Collectors;
  */
 public final class Conditionnel {
 
-    /** {@code "type-id-version[-variante]"} ; les ETag faibles ne valent jamais pour {@code If-Match}. */
-    private static final Pattern ETAG_FORT = Pattern.compile("\"([a-z]+)-(\\d+)-(\\d+)(?:-[a-z0-9-]+)?\"");
+    /**
+     * {@code "type-id-version[-variante]"} ; les ETag faibles ne valent jamais pour {@code If-Match}.
+     * Identifiant et version ont au plus 18 chiffres, ce qui tient toujours dans un {@code long} :
+     * un nombre plus long ne désigne aucune version ({@code 412}) au lieu de provoquer une erreur 500.
+     */
+    private static final Pattern ETAG_FORT = Pattern.compile("\"([a-z]+)-(\\d{1,18})-(\\d{1,18})(?:-[a-z0-9-]+)?\"");
 
     private Conditionnel() {
     }
