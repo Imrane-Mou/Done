@@ -49,7 +49,7 @@ flowchart TB
 | BDD en développement | H2 en mémoire, `MODE=PostgreSQL` | aucune installation, base neuve à chaque démarrage |
 | BDD en production | PostgreSQL (`BDD_URL`, pool HikariCP) | même SQL Flyway, bascule par configuration seule |
 | Schéma | Flyway, `ddl-auto: none` partout | schéma versionné, identique en dev et en prod |
-| Interface HTML | Thymeleaf, aucun JavaScript requis | rendu serveur, formulaires standard |
+| Interface HTML | Thymeleaf, thème clair / sombre, un seul script facultatif (`/js/theme.js`) | rendu serveur ; le site fonctionne sans JavaScript |
 | Clients programmatiques | Spring HATEOAS : HAL et HAL-FORMS | hypermédia normalisé sur les mêmes URL |
 | Sécurité | Spring Security, jeton HMAC-SHA256 | sans session : répartition de charge triviale |
 | Supervision | Actuator (`health`, `info`) | sondes *liveness* / *readiness* pour le répartiteur |
@@ -344,6 +344,31 @@ Un navigateur reçoit le même diagnostic sous forme de page HTML
 devient un `303` vers `/connexion`. Un `401` d'API porte `WWW-Authenticate: Bearer`,
 jamais `Basic`, pour que le navigateur n'ouvre pas sa boîte de dialogue.
 
+## Interface HTML : identité graphique et thème
+
+L'interface est rendue côté serveur (Thymeleaf) avec une feuille de style unique,
+sans framework, sans police ni image externe : l'application fonctionne hors ligne.
+Le parti pris est celui d'un « tableau d'affichage de quartier » : papier uni, encre
+noire, gros titres, cadres épais, ombres dures décalées, étiquettes de statut façon
+autocollants, un orange vif et un jaune surligneur. La page d'accueil est une affiche
+(titre, recherche, tampon « Gratuit »), suivie d'une bande de catégories et des trois
+étapes du don (publier, échanger, remettre).
+
+- **Thème clair et sombre** : les couleurs sont des variables CSS. Sans choix de la
+  personne, le thème suit la préférence du système (`prefers-color-scheme`). Un bouton
+  « Mode sombre / Mode clair » dans la barre de navigation permet de choisir ; le choix
+  est mémorisé dans le navigateur (`localStorage`) par `/js/theme.js`, chargé dans
+  `<head>` pour éviter tout flash au chargement. C'est le seul JavaScript de
+  l'application et c'est une amélioration progressive : le bouton est masqué tant que
+  le script n'a pas tourné, et le site reste entièrement utilisable sans lui.
+- **Accessibilité** : contraste AA vérifié pour chaque couple texte / fond, lien
+  d'évitement, focus visible, menu actif signalé par `aria-current`, animations
+  désactivées si `prefers-reduced-motion` est demandé.
+- **Cache** : `/css/**` et `/js/**` sont servis en URL versionnée par empreinte avec
+  `max-age` d'un an ; une modification change l'URL, donc aucune invalidation à gérer.
+- **Test** : `InterfaceHtmlTest` vérifie que le script est public, versionné et
+  cacheable, et que le bouton est présent.
+
 # Requêtes conditionnelles, cache et concurrence
 
 **ETag fort d'une ressource.** Il est construit à partir de `@Version`, incrémentée
@@ -384,7 +409,7 @@ et une collection n'est jamais la cible d'un `If-Match`.
 | `PRIVE` | `private, no-cache, must-revalidate` | `/moi/**`, `/conversations/**`, toute lecture authentifiée, photos d'un brouillon |
 | `PUBLIC_LONG` | `public, max-age=3600` | `/mots-cles`, `/zones` |
 | `PUBLIC_TRES_LONG` | `public, max-age=86400, immutable` | `/documentation/**`, photos d'une annonce publique |
-| statique | `public, max-age=31536000` | `/css/**`, URL versionnées par empreinte |
+| statique | `public, max-age=31536000` | `/css/**` et `/js/**`, URL versionnées par empreinte |
 | `AUCUN` | `no-store` | `/jetons`, `/actuator/**`, erreurs |
 
 Une lecture authentifiée d'une ressource publique est `private`. Sa représentation
@@ -573,7 +598,7 @@ ajoutées après ces étapes.
 | dépôts (`depot/`) | `@DataJpaTest`, H2 + Flyway | 6 | 36 |
 | tranches web (`web/`) | `@WebMvcTest`, `@MockitoBean` | 4 | 51 |
 | fonctionnels (`fonctionnel/`) | `@SpringBootTest`, MockMvc, profil `test` | 29 | 231 |
-| **total** (`./mvnw verify`) | | **62** | **555** |
+| **total** (`./mvnw verify`) | | **62** | **556** |
 
 Traçabilité condensée :
 
@@ -593,7 +618,7 @@ Traçabilité condensée :
 | client en ligne de commande | `ClientDonsTest`, `CliTest`, `ClientCliBoutEnBoutTest` |
 
 **Couverture** (JaCoCo, rapport dans `target/site/jacoco`) : 93,5 % des lignes et
-79,3 % des branches. `./mvnw verify` échoue si un paquetage `service*` ou `web*`
+79,4 % des branches. `./mvnw verify` échoue si un paquetage `service*` ou `web*`
 descend sous 80 % des lignes ; le plus bas est `web.lot`, à 82,8 %.
 
 # Limites et évolutions

@@ -12,7 +12,7 @@ d'objets d'un même donneur et messagerie interne.
 Une seule application sert **deux représentations sur les mêmes URL**, choisies par
 négociation de contenu (`Accept`) :
 
-- une **interface HTML** rendue côté serveur (Thymeleaf, aucun JavaScript requis) ;
+- une **interface HTML** rendue côté serveur (Thymeleaf, thème clair / sombre ; aucun JavaScript requis, un petit script facultatif mémorise le thème choisi) ;
 - une **API hypermédia** (HAL, HAL-FORMS, `application/json`) pour d'autres clients
   (SPA/PWA, mobile, ligne de commande), avec des erreurs au format RFC 9457.
 
