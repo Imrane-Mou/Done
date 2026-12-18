@@ -1,6 +1,7 @@
 package fr.isima.web.dons.fonctionnel;
 
 import com.jayway.jsonpath.JsonPath;
+import fr.isima.web.dons.web.support.EmpreinteDeploiement;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -53,7 +54,9 @@ class RacineTest extends TestFonctionnelBase {
                 .andExpect(jsonPath("$._links.curies[0].href", endsWith("/documentation/{rel}")))
                 .andExpect(jsonPath("$._links.curies[0].templated").value(true))
                 .andExpect(jsonPath("$._links.moi").doesNotExist())
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=60")));
+                // Politique nommée PUBLIC_COURT, comme toute lecture publique anonyme.
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL,
+                        allOf(containsString("public"), containsString("max-age=30"), containsString("must-revalidate"))));
     }
 
     @Test
@@ -87,6 +90,20 @@ class RacineTest extends TestFonctionnelBase {
     void racine_conditionnelle() throws Exception {
         String etag = mvc.perform(get("/").accept(HAL)).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
         mvc.perform(get("/").accept(HAL).header(HttpHeaders.IF_NONE_MATCH, etag)).andExpect(status().isNotModified());
+    }
+
+    /**
+     * Les liens et affordances de la racine sont produits par le code : un déploiement
+     * qui les change doit changer l'ETag, sinon un client garderait l'ancien point d'entrée.
+     */
+    @Test
+    void racine_etagCouvreLeDeploiement() throws Exception {
+        String etag = mvc.perform(get("/").accept(HAL)).andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+        assertThat(etag).endsWith("-" + EmpreinteDeploiement.valeur() + "\"");
+
+        mvc.perform(get("/").accept(HAL).header(HttpHeaders.IF_NONE_MATCH, "\"racine-hal\""))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, etag));
     }
 
     @Test

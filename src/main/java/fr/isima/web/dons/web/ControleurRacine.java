@@ -18,6 +18,7 @@ import fr.isima.web.dons.web.moi.ControleurRechercheSauvegardee;
 import fr.isima.web.dons.web.reference.ControleurMotCle;
 import fr.isima.web.dons.web.reference.ControleurZone;
 import fr.isima.web.dons.web.support.Conditionnel;
+import fr.isima.web.dons.web.support.EmpreinteDeploiement;
 import fr.isima.web.dons.web.support.TypesMedias;
 import fr.isima.web.dons.web.utilisateur.ControleurUtilisateur;
 import org.springframework.data.domain.Page;
@@ -34,21 +35,18 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
-import java.time.Duration;
-
 import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.afford;
 import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.linkTo;
 import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
 
 /**
  * Racine {@code /} : en HTML la page d'accueil (dernières annonces) ; en HAL le
- * point d'entrée hypermédia unique de l'API.
+ * point d'entrée hypermédia unique de l'API. Même politique de cache que toute
+ * lecture publique ({@link ConfigurationCache#pourLecturePublique}).
  */
 @Controller
 public class ControleurRacine {
 
-    /** {@code public, max-age=60} pour un visiteur anonyme. */
-    static final CacheControl CACHE_ACCUEIL = CacheControl.maxAge(Duration.ofSeconds(60)).cachePublic();
     static final MediaType[] PRODUITS_HAL = {TypesMedias.HAL_TYPE, TypesMedias.HAL_FORMS_TYPE, MediaType.APPLICATION_JSON};
     private static final int DERNIERES_ANNONCES = 8;
 
@@ -65,9 +63,10 @@ public class ControleurRacine {
     @GetMapping(value = "/", produces = {TypesMedias.HAL, TypesMedias.HAL_FORMS, MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<RepresentationRacine> racineHal(@AuthenticationPrincipal UtilisateurAuthentifie moi,
                                                           ServletWebRequest requete) {
-        CacheControl cache = moi == null ? CACHE_ACCUEIL : ConfigurationCache.PRIVE;
+        CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
+        // Liens et affordances sont produits par le code : un déploiement peut les changer.
         String etag = "\"racine-" + Conditionnel.variante(TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL))
-                + (moi == null ? "" : "-u" + moi.getId()) + "\"";
+                + (moi == null ? "" : "-u" + moi.getId()) + "-" + EmpreinteDeploiement.valeur() + "\"";
         if (Conditionnel.nonModifie(requete, etag, null, cache)) {
             return null;
         }
@@ -109,7 +108,7 @@ public class ControleurRacine {
                               ServletWebRequest requete) {
         Page<Annonce> dernieres = serviceAnnonce.rechercher(new CritereRecherche(),
                 PageRequest.of(0, DERNIERES_ANNONCES, TriAnnonce.RECENT.tri()));
-        CacheControl cache = moi == null ? CACHE_ACCUEIL : ConfigurationCache.PRIVE;
+        CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
         String etag = Conditionnel.etagCollection(dernieres, MediaType.TEXT_HTML,
                 "accueil|" + Conditionnel.requeteNormalisee(requete.getRequest())
                 + "|appelant=" + (moi == null ? null : moi.getId()));

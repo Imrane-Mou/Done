@@ -51,7 +51,8 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
                 .andExpect(content().string(allOf(containsString("Dernières annonces"), containsString("Vélo de ville"),
                         containsString("S'inscrire"))))
-                .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("max-age=60")));
+                .andExpect(header().string(HttpHeaders.CACHE_CONTROL,
+                        allOf(containsString("public"), containsString("max-age=30"), containsString("must-revalidate"))));
     }
 
     @Test
