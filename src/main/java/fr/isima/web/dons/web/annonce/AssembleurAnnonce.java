@@ -45,7 +45,7 @@ public class AssembleurAnnonce implements RepresentationModelAssembler<Annonce, 
                     .andAffordance(afford(methodOn(ControleurAnnonce.class).modifierPartiellement(id, null, null, null)))
                     .andAffordance(afford(methodOn(ControleurAnnonce.class).supprimer(id, null, null)));
         }
-        EntityModel<AnnonceDto> modele = EntityModel.of(AnnonceDto.de(annonce, enFavori), self);
+        EntityModel<AnnonceDto> modele = EntityModel.of(AnnonceDto.de(annonce, enFavori, appelantId), self);
         modele.add(linkTo(methodOn(ControleurUtilisateur.class)
                 .detailHal(annonce.getDonneur().getPseudo(), null)).withRel("donneur"));
         modele.add(linkTo(methodOn(ControleurAnnonce.class).motsClesHal(id, null, null)).withRel("mots-cles"));

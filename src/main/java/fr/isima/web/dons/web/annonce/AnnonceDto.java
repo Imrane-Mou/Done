@@ -8,6 +8,7 @@ import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.MotCle;
 import fr.isima.web.dons.domaine.Photo;
 import fr.isima.web.dons.domaine.StatutAnnonce;
+import fr.isima.web.dons.domaine.Utilisateur;
 import fr.isima.web.dons.web.support.ZoneDto;
 import org.springframework.hateoas.server.core.Relation;
 
@@ -36,7 +37,10 @@ public record AnnonceDto(
         String donneurPseudo,
         String donneurNomAffichage,
         Long lotId,
-        /* pseudo du bénéficiaire quand l'annonce est réservée pour quelqu'un, sinon absent */
+        /*
+         * pseudo du bénéficiaire quand l'annonce est réservée pour quelqu'un, montré au seul
+         * donneur et au bénéficiaire lui-même ; sinon absent
+         */
         String reservePour,
         /* null si l'appelant est anonyme */
         Boolean enFavori,
@@ -48,7 +52,16 @@ public record AnnonceDto(
         @JsonIgnore List<Long> photos
 ) {
 
+    /** Vue publique (cartes, listes) : le bénéficiaire d'une réservation n'y figure pas. */
     public static AnnonceDto de(Annonce annonce, Boolean enFavori) {
+        return de(annonce, enFavori, null);
+    }
+
+    /**
+     * @param appelantId lecteur de la représentation, {@code null} s'il est anonyme : seuls le
+     *                   donneur et le bénéficiaire voient pour qui l'annonce est réservée
+     */
+    public static AnnonceDto de(Annonce annonce, Boolean enFavori, Long appelantId) {
         return new AnnonceDto(
                 annonce.getId(),
                 annonce.getTitre(),
@@ -66,9 +79,18 @@ public record AnnonceDto(
                 annonce.getDonneur().getPseudo(),
                 annonce.getDonneur().getNomAffichage(),
                 annonce.getLot() == null ? null : annonce.getLot().getId(),
-                annonce.getReservataire() == null ? null : annonce.getReservataire().getPseudo(),
+                beneficiaireVuPar(annonce, appelantId),
                 enFavori,
                 annonce.getPhotos().stream().map(Photo::getId).toList());
+    }
+
+    private static String beneficiaireVuPar(Annonce annonce, Long appelantId) {
+        Utilisateur beneficiaire = annonce.getReservataire();
+        if (beneficiaire == null || appelantId == null) {
+            return null;
+        }
+        return annonce.estDonneePar(appelantId) || beneficiaire.getId().equals(appelantId)
+                ? beneficiaire.getPseudo() : null;
     }
 
     /** Photo principale, {@code null} si l'annonce n'en a pas. */

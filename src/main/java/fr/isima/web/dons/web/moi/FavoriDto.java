@@ -12,6 +12,6 @@ public record FavoriDto(Long annonceId, Instant dateAjout, AnnonceDto annonce) {
 
     public static FavoriDto de(Favori favori) {
         return new FavoriDto(favori.getId().getAnnonceId(), favori.getDateAjout(),
-                AnnonceDto.de(favori.getAnnonce(), true));
+                AnnonceDto.de(favori.getAnnonce(), true, favori.getId().getUtilisateurId()));
     }
 }

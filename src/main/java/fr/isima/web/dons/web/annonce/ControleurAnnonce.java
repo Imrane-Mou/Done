@@ -288,7 +288,7 @@ public class ControleurAnnonce {
         Conditionnel.actualiser(requete, etag, annonce.getDateModification());
         Conditionnel.cache(requete, cache);
         boolean estDonneur = annonce.estDonneePar(appelant);
-        modele.addAttribute("annonce", AnnonceDto.de(annonce, appelant == null ? null : enFavori))
+        modele.addAttribute("annonce", AnnonceDto.de(annonce, appelant == null ? null : enFavori, appelant))
                 .addAttribute("estDonneur", estDonneur)
                 // ETag de la version affichée : renvoyé par les formulaires (_etag → If-Match)
                 .addAttribute("etag", etag)

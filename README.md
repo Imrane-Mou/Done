@@ -262,7 +262,9 @@ Content-Type: application/merge-patch+json
 {"statut": "RESERVEE", "reservePour": "lucie"}
 ```
 
-La réponse porte `statut: RESERVEE` et `reservePour: "lucie"`. Lucie reçoit une
+La réponse porte `statut: RESERVEE` et `reservePour: "lucie"`. Le bénéficiaire n'est
+montré qu'au donneur et à Lucie : pour tout autre lecteur, anonyme ou connecté,
+l'annonce est seulement `RESERVEE`, sans `reservePour`. Lucie reçoit une
 notification `ANNONCE_RESERVEE` (et un courriel si l'envoi est actif) une fois la
 transaction validée. Repasser l'annonce à `PUBLIEE` efface le bénéficiaire ; `DONNEE` le
 conserve. Erreurs : `422` si le bénéficiaire est le donneur, si l'annonce est déjà

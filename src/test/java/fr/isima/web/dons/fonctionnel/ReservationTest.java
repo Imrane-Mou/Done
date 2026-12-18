@@ -3,6 +3,8 @@ package fr.isima.web.dons.fonctionnel;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -60,6 +62,40 @@ class ReservationTest extends TestFonctionnelSansTransaction {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.statut").value("RESERVEE"))
                 .andExpect(jsonPath("$.reservePour").value("lucie"));
+    }
+
+    /**
+     * Pour qui une annonce est réservée ne regarde que le donneur et le bénéficiaire : ni un
+     * autre utilisateur, ni un anonyme ne l'apprennent (fiche HAL et HTML, favoris).
+     */
+    @Test
+    void beneficiaire_visibleDuSeulDonneurEtDuBeneficiaire() throws Exception {
+        reserver("{\"statut\":\"RESERVEE\",\"reservePour\":\"lucie\"}").andExpect(status().isOk());
+
+        for (String partie : new String[]{"marie", "lucie"}) {
+            mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer(partie)))
+                    .andExpect(jsonPath("$.reservePour").value("lucie"));
+        }
+        mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("karim")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.statut").value("RESERVEE"))
+                .andExpect(jsonPath("$.reservePour").doesNotExist());
+        mvc.perform(get(url).accept(HAL))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.reservePour").doesNotExist());
+
+        mvc.perform(get(url).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("pour lucie"))));
+        mvc.perform(get(url).accept(MediaType.TEXT_HTML).header(HttpHeaders.AUTHORIZATION, bearer("lucie")))
+                .andExpect(content().string(containsString("Réservée pour lucie")));
+
+        String annonceId = url.substring(url.lastIndexOf('/') + 1);
+        mvc.perform(put("/moi/favoris/" + annonceId).header(HttpHeaders.AUTHORIZATION, bearer("karim")))
+                .andExpect(status().isNoContent());
+        mvc.perform(get("/moi/favoris").accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("karim")))
+                .andExpect(jsonPath("$._embedded.favoris[0].annonce.statut").value("RESERVEE"))
+                .andExpect(jsonPath("$._embedded.favoris[0].annonce.reservePour").doesNotExist());
     }
 
     @Test
