@@ -41,10 +41,14 @@
             </div>
         </li>
     </ul>
-    <form th:unless="${notifications.isEmpty()}" th:action="@{/moi/notifications}" method="post">
-        <input type="hidden" name="_method" value="DELETE">
-        <button type="submit" class="bouton danger">Vider mes notifications</button>
-    </form>
+    <details class="confirmation" th:unless="${notifications.isEmpty()}">
+        <summary class="bouton danger">Vider mes notifications</summary>
+        <form th:action="@{/moi/notifications}" method="post">
+            <input type="hidden" name="_method" value="DELETE">
+            <span>Toutes vos notifications seront supprimées, lues ou non.</span>
+            <button type="submit" class="bouton danger">Confirmer</button>
+        </form>
+    </details>
     <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
 </div>
 </body>

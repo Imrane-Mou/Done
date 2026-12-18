@@ -91,12 +91,16 @@
                    autocomplete="off" placeholder="Réserver pour… (pseudo)" aria-label="Réserver pour (pseudo, facultatif)">
             <button type="submit" class="bouton secondaire" th:text="#{'action.statut.' + ${statut}}">Publier</button>
         </form>
-        <form th:if="${annonce.statut.name() != 'RETIREE'}" th:action="@{/annonces/{id}(id=${annonce.id})}"
-              method="post" class="en-ligne">
-            <input type="hidden" name="_method" value="DELETE">
-            <input type="hidden" name="_etag" th:value="${etag}">
-            <button type="submit" class="bouton danger">Retirer l'annonce</button>
-        </form>
+        <!-- Actions irréversibles : confirmées en ouvrant un <details>, sans script. -->
+        <details class="confirmation" th:if="${annonce.statut.name() != 'RETIREE'}">
+            <summary class="bouton danger">Retirer l'annonce</summary>
+            <form th:action="@{/annonces/{id}(id=${annonce.id})}" method="post">
+                <input type="hidden" name="_method" value="DELETE">
+                <input type="hidden" name="_etag" th:value="${etag}">
+                <span>Le retrait est définitif : l'annonce ne sera plus proposée.</span>
+                <button type="submit" class="bouton danger">Confirmer le retrait</button>
+            </form>
+        </details>
     </section>
 
     <!-- Photos du donneur : POST multipart / DELETE sur /annonces/{id}/photos, comme l'API. -->
@@ -106,10 +110,13 @@
             <li th:each="photo, etat : ${annonce.photos}">
                 <img th:src="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}" loading="lazy"
                      th:alt="${etat.first} ? 'Photo principale' : |Photo ${etat.count}|" alt="Photo">
-                <form th:action="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}" method="post">
-                    <input type="hidden" name="_method" value="DELETE">
-                    <button type="submit" class="bouton danger petit">Supprimer</button>
-                </form>
+                <details class="confirmation">
+                    <summary class="bouton danger petit">Supprimer</summary>
+                    <form th:action="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}" method="post">
+                        <input type="hidden" name="_method" value="DELETE">
+                        <button type="submit" class="bouton danger petit">Confirmer</button>
+                    </form>
+                </details>
             </li>
         </ul>
         <!-- Jeton CSRF aussi dans l'URL : si la photo dépasse la taille admise, le corps
