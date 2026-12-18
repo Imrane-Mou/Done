@@ -50,7 +50,7 @@
         <form th:action="@{/lots/{id}(id=${lot.id})}" method="post" class="en-ligne">
             <input type="hidden" name="_method" value="DELETE">
             <input type="hidden" name="_etag" th:value="${etag}">
-            <button type="submit" class="bouton danger">Supprimer le lot</button>
+            <button type="submit" class="bouton danger">Retirer le lot</button>
         </form>
     </section>
 

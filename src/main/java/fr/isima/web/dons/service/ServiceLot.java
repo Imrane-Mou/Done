@@ -116,13 +116,16 @@ public class ServiceLot {
         return enregistrer(lot);
     }
 
-    /** Suppression : les annonces redeviennent libres (et leur version change). */
+    /**
+     * Retrait ({@code DELETE}), comme pour une annonce : le lot n'existe plus que pour son
+     * donneur et ses annonces redeviennent libres (leur version change). Rien n'est supprimé :
+     * les conversations des demandeurs à son sujet, et leurs messages, restent. Idempotent.
+     */
     @Transactional
-    public void supprimer(Long id, Long appelantId, VersionAttendue attendue) {
+    public void retirer(Long id, Long appelantId, VersionAttendue attendue) {
         Lot lot = modifiable(id, appelantId, attendue);
-        lot.detacherTout();
-        depotAnnonce.flush();
-        depot.delete(lot);
+        lot.changerStatut(StatutLot.RETIRE, Instant.now(horloge));
+        enregistrer(lot);
     }
 
     /** Rattachement idempotent ; {@code 422} si l'annonce est d'un autre donneur. */

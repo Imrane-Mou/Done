@@ -112,8 +112,9 @@ erDiagram
   `409` (`TransitionInterditeException`). La première publication fixe
   `datePublication` et publie l'événement qui déclenche les notifications.
 - **Lot** : rattacher l'annonce d'un autre donneur donne `422`. Le statut du lot se
-  propage à ses annonces (un lot réservé réserve toutes ses annonces). Supprimer
-  un lot libère ses annonces.
+  propage à ses annonces (un lot réservé réserve toutes ses annonces). Retirer un
+  lot (`DELETE`, comme pour une annonce) libère ses annonces ; les conversations à
+  son sujet sont conservées, et la base refuse de supprimer un lot qui en a.
 - **Conversation** : la contrainte d'unicité rend `POST /conversations` idempotent
   (`303 See Other` vers la conversation existante).
 - **Notifications** : la contrainte d'unicité empêche tout doublon, même si la
@@ -193,7 +194,7 @@ une et en ajouter une autre, sous une nouvelle URL.
 | `/lots` | POST | HAL ← JSON / form | créer | 201, 401, 422 |
 | `/lots/{id}` | GET | HTML, HAL | détail et annonces incluses | 200, 304, 404 |
 | `/lots/{id}` | PUT, PATCH | HAL | modifier | 200, 403, 412, 428 |
-| `/lots/{id}` | DELETE | — | supprimer (annonces libérées) | 204, 403, 412 |
+| `/lots/{id}` | DELETE | — | retirer (annonces libérées, conversations conservées) | 204, 403, 412, 428 |
 | `/lots/{id}/annonces` | GET | HAL | sous-collection | 200, 304 |
 | `/lots/{id}/annonces/{annonceId}` | PUT, DELETE | — | rattacher (idempotent), détacher | 204, 403, 422 |
 | `/lots/nouveau`, `/lots/{id}/editer` | GET | HTML | formulaires | 200 |

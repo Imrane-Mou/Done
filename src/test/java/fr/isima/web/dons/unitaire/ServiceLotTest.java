@@ -36,6 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -195,14 +196,15 @@ class ServiceLotTest {
     }
 
     @Test
-    void supprimer_lesAnnoncesRedeviennentLibres() {
+    void retirer_lesAnnoncesRedeviennentLibres_rienNEstSupprime() {
         Annonce annonce = annonce(marie, StatutAnnonce.PUBLIEE);
         lotDeMarie.rattacher(annonce);
 
-        service.supprimer(10L, 1L, VersionAttendue.parmi(Set.of(4L)));
+        service.retirer(10L, 1L, VersionAttendue.parmi(Set.of(4L)));
 
+        assertThat(lotDeMarie.getStatut()).isEqualTo(StatutLot.RETIRE);
         assertThat(annonce.getLot()).isNull();
-        verify(depot).delete(lotDeMarie);
+        verify(depot, never()).delete(any());
     }
 
     @Test
