@@ -343,7 +343,10 @@ une transition) :
 Un navigateur reçoit le même diagnostic sous forme de page HTML
 (`GestionnaireErreursHtml`) : une seule logique, deux représentations. Un `401` HTML
 devient un `303` vers `/connexion`. Un `401` d'API porte `WWW-Authenticate: Bearer`,
-jamais `Basic`, pour que le navigateur n'ouvre pas sa boîte de dialogue.
+jamais `Basic`, pour que le navigateur n'ouvre pas sa boîte de dialogue. Une URL
+qu'aucun contrôleur ne traite donne `404` à tous, connectés ou non : l'anonyme n'est
+pas invité à se connecter pour une page qui n'existe pas. Le refus par défaut ne
+change pas, seule la réponse au refus est choisie.
 
 # Requêtes conditionnelles, cache et concurrence
 

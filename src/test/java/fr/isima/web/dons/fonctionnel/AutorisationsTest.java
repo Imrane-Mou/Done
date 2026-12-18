@@ -85,6 +85,31 @@ class AutorisationsTest extends TestFonctionnelBase {
         }
     }
 
+    /**
+     * Refus par défaut conservé : une URL qu'un contrôleur traite exige toujours d'être
+     * connecté (y compris pour une méthode qu'il refuserait), mais une URL qu'aucun ne traite
+     * est introuvable pour tous, plutôt qu'une invitation à se connecter suivie d'un 404.
+     */
+    @Test
+    void anonyme_urlInconnue_404_urlExistante_toujoursAuthentification() throws Exception {
+        mvc.perform(get("/nimporte-quoi").accept(MediaType.TEXT_HTML)).andExpect(status().isNotFound());
+        mvc.perform(get("/moi/inexistant").accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
+        mvc.perform(json(post("/annonces/" + publiee.getId() + "/inexistant"))).andExpect(status().isNotFound());
+
+        mvc.perform(get("/moi").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/connexion")));
+        mvc.perform(get("/moi").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        // Méthode que le contrôleur refuserait : l'URL existe.
+        mvc.perform(post("/moi/favoris/" + publiee.getId()).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+        // Point d'accès de supervision (hors des contrôleurs de l'application).
+        mvc.perform(get("/actuator").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/nimporte-quoi").accept(MediaType.TEXT_HTML).header(HttpHeaders.AUTHORIZATION, bearer("karim")))
+                .andExpect(status().isNotFound());
+    }
+
     @Test
     void anonyme_lecturesPubliques_autorisees() throws Exception {
         for (String url : new String[]{"/", "/annonces", "/annonces/" + publiee.getId(), "/lots", "/lots/" + lot.getId(),
