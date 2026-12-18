@@ -12,6 +12,8 @@ import org.springframework.core.env.Profiles;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Propriétés propres à l'application (préfixe {@code app}). Validées au démarrage :
@@ -50,12 +52,38 @@ public class ProprietesApplication implements EnvironmentAware {
     @Valid
     private final Notifications notifications = new Notifications();
 
+    private final Proxy proxy = new Proxy();
+
     public Securite getSecurite() {
         return securite;
     }
 
     public Notifications getNotifications() {
         return notifications;
+    }
+
+    public Proxy getProxy() {
+        return proxy;
+    }
+
+    /**
+     * Mandataires inverses de confiance : les en-têtes {@code X-Forwarded-*} et {@code Forwarded}
+     * d'une connexion venant de l'une de ces adresses sont appliqués ; ceux de toute autre
+     * connexion sont supprimés (cf. {@code FiltreMandataire}).
+     */
+    public static class Proxy {
+
+        /** Adresses ou plages CIDR, IPv4 ou IPv6 ; par défaut la boucle locale et les réseaux privés. */
+        private List<String> adressesDeConfiance = new ArrayList<>(List.of(
+                "127.0.0.0/8", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"));
+
+        public List<String> getAdressesDeConfiance() {
+            return adressesDeConfiance;
+        }
+
+        public void setAdressesDeConfiance(List<String> adressesDeConfiance) {
+            this.adressesDeConfiance = adressesDeConfiance;
+        }
     }
 
     public static class Securite {

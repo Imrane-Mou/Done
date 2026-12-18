@@ -5,10 +5,14 @@ import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.StatutAnnonce;
 import fr.isima.web.dons.web.annonce.FormulaireAnnonce;
 import fr.isima.web.dons.web.annonce.ModificationAnnonce;
+import fr.isima.web.dons.web.support.FiltreMandataire;
 import fr.isima.web.dons.web.support.TypesMedias;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.hateoas.LinkRelation;
 import org.springframework.hateoas.config.EnableHypermediaSupport.HypermediaType;
 import org.springframework.hateoas.config.EnableHypermediaSupport;
@@ -62,6 +66,21 @@ public class ConfigurationWeb implements WebMvcConfigurer {
                     .withOptions(type, "statut", m -> HalFormsOptions.inline((Object[]) StatutAnnonce.values()));
         }
         return configuration;
+    }
+
+    /**
+     * En-têtes du mandataire inverse, appliqués en tout premier (la sécurité lit l'adresse du
+     * client, les liens l'hôte public) et aussi lors des répartitions d'erreur et asynchrones,
+     * comme le ferait {@code server.forward-headers-strategy: framework} — mais pour les seuls
+     * mandataires de confiance.
+     */
+    @Bean
+    FilterRegistrationBean<FiltreMandataire> filtreMandataire(ProprietesApplication proprietes) {
+        FilterRegistrationBean<FiltreMandataire> enregistrement =
+                new FilterRegistrationBean<>(new FiltreMandataire(proprietes.getProxy().getAdressesDeConfiance()));
+        enregistrement.setDispatcherTypes(DispatcherType.REQUEST, DispatcherType.ASYNC, DispatcherType.ERROR);
+        enregistrement.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return enregistrement;
     }
 
     /**

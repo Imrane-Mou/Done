@@ -99,6 +99,39 @@ class LimitationConnexionsTest extends TestFonctionnelBase {
                 .andExpect(status().isCreated());
     }
 
+    /**
+     * {@code X-Forwarded-For} n'est cru que d'un mandataire de confiance : un client qui se
+     * connecte directement ne peut pas inventer une adresse à chaque essai pour échapper au
+     * verrouillage (la clé du limiteur contient l'adresse).
+     */
+    @Test
+    void clientDirect_adressesInventeesDansXForwardedFor_ignorees() throws Exception {
+        for (int i = 0; i < MAX_ECHECS; i++) {
+            mvc.perform(post("/jetons").with(depuis("203.0.113.7")).header("X-Forwarded-For", "198.51.100." + i)
+                            .contentType(MediaType.APPLICATION_JSON).content(identifiants("lea", "mauvais")))
+                    .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(post("/jetons").with(depuis("203.0.113.7")).header("X-Forwarded-For", "198.51.100.99")
+                        .contentType(MediaType.APPLICATION_JSON).content(identifiants("lea", FabriqueDonnees.MOT_DE_PASSE)))
+                .andExpect(status().isTooManyRequests());
+    }
+
+    /** Derrière le mandataire (adresse privée), l'adresse qu'il transmet distingue les clients. */
+    @Test
+    void derriereLeMandataire_chaqueClientASonCompteur() throws Exception {
+        for (int i = 0; i < MAX_ECHECS; i++) {
+            mvc.perform(post("/jetons").with(depuis("10.0.0.20")).header("X-Forwarded-For", "198.51.100.20")
+                            .contentType(MediaType.APPLICATION_JSON).content(identifiants("hugo", "mauvais")))
+                    .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(post("/jetons").with(depuis("10.0.0.20")).header("X-Forwarded-For", "198.51.100.20")
+                        .contentType(MediaType.APPLICATION_JSON).content(identifiants("hugo", FabriqueDonnees.MOT_DE_PASSE)))
+                .andExpect(status().isTooManyRequests());
+        mvc.perform(post("/jetons").with(depuis("10.0.0.20")).header("X-Forwarded-For", "198.51.100.21")
+                        .contentType(MediaType.APPLICATION_JSON).content(identifiants("hugo", FabriqueDonnees.MOT_DE_PASSE)))
+                .andExpect(status().isCreated());
+    }
+
     @Test
     void connexionReussie_remetLeCompteurAZero() throws Exception {
         echecsJson("lea", "10.0.0.6", MAX_ECHECS - 1);
