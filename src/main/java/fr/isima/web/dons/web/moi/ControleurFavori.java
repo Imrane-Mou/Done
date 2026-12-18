@@ -1,6 +1,7 @@
 package fr.isima.web.dons.web.moi;
 
 import fr.isima.web.dons.config.ConfigurationCache;
+import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.Favori;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.ServiceFavori;
@@ -31,6 +32,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import java.time.Instant;
 import java.util.stream.Collectors;
 
 import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.afford;
@@ -88,9 +90,14 @@ public class ControleurFavori {
                                                             @AuthenticationPrincipal UtilisateurAuthentifie moi,
                                                             ServletWebRequest requete) {
         Favori favori = service.consulter(moi.getId(), annonceId);
-        String etag = "\"favori-" + annonceId + "-" + favori.getDateAjout().toEpochMilli() + "-"
-                + Conditionnel.variante(TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL)) + "\"";
-        if (Conditionnel.nonModifie(requete, etag, favori.getDateAjout(), ConfigurationCache.PRIVE)) {
+        // Le favori intègre l'annonce : ses validateurs suivent aussi les modifications de celle-ci.
+        Annonce annonce = favori.getAnnonce();
+        String etag = Conditionnel.etagRessource("favori", annonceId, annonce.getVersion(),
+                "d" + favori.getDateAjout().toEpochMilli() + "-"
+                        + Conditionnel.variante(TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL)));
+        Instant derniereModification = favori.getDateAjout().isAfter(annonce.getDateModification())
+                ? favori.getDateAjout() : annonce.getDateModification();
+        if (Conditionnel.nonModifie(requete, etag, derniereModification, ConfigurationCache.PRIVE)) {
             return null;
         }
         return ResponseEntity.ok().cacheControl(ConfigurationCache.PRIVE).body(modele(favori));
