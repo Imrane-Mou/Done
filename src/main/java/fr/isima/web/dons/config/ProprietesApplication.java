@@ -54,6 +54,8 @@ public class ProprietesApplication implements EnvironmentAware {
 
     private final Proxy proxy = new Proxy();
 
+    private final Cors cors = new Cors();
+
     public Securite getSecurite() {
         return securite;
     }
@@ -64,6 +66,10 @@ public class ProprietesApplication implements EnvironmentAware {
 
     public Proxy getProxy() {
         return proxy;
+    }
+
+    public Cors getCors() {
+        return cors;
     }
 
     /**
@@ -83,6 +89,21 @@ public class ProprietesApplication implements EnvironmentAware {
 
         public void setAdressesDeConfiance(List<String> adressesDeConfiance) {
             this.adressesDeConfiance = adressesDeConfiance;
+        }
+    }
+
+    /** CORS : origines autorisées à appeler l'API depuis un navigateur. Vide (par défaut) : désactivé. */
+    public static class Cors {
+
+        /** Origines exactes, par exemple {@code https://client.exemple.fr}. */
+        private List<String> originesAutorisees = new ArrayList<>();
+
+        public List<String> getOriginesAutorisees() {
+            return originesAutorisees;
+        }
+
+        public void setOriginesAutorisees(List<String> originesAutorisees) {
+            this.originesAutorisees = originesAutorisees;
         }
     }
 

@@ -76,6 +76,8 @@ app:
   # (variable APP_PROXY_ADRESSES_DE_CONFIANCE, valeurs séparées par des virgules).
   proxy:
     adresses-de-confiance: 127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7
+  # Origines autorisées à appeler l'API depuis un navigateur (CORS, jeton Bearer, jamais de
+  # cookie) : app.cors.origines-autorisees, ou APP_CORS_ORIGINES_AUTORISEES. Vide : désactivé.
   securite:
     cle-secrete: ${CLE_SECRETE:cle-de-developpement-a-ne-jamais-utiliser-en-production}
     duree-jeton: PT1H

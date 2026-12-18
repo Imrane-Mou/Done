@@ -14,11 +14,11 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.security.servlet.PathRequest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -40,8 +40,12 @@ import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -55,7 +59,8 @@ import java.util.List;
  *   <li>CSRF par cookie ({@code CookieCsrfTokenRepository}) pour les requêtes du
  *       navigateur, exempté pour celles qui ne peuvent pas être forgées par un site tiers ;</li>
  *   <li>politique de sécurité du contenu restreinte à la même origine, référent limité
- *       à la même origine.</li>
+ *       à la même origine ;</li>
+ *   <li>CORS désactivé, sauf pour les origines de {@code app.cors.origines-autorisees}.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -123,6 +128,7 @@ public class ConfigurationSecurite {
                                         PointEntreeNegocie pointEntreeNegocie,
                                         AuthenticationManager gestionnaireAuthentification,
                                         GestionnaireAccesRefuse gestionnaireAccesRefuse,
+                                        ProprietesApplication proprietes,
                                         @Value("${spring.h2.console.enabled:false}") boolean consoleH2)
             throws Exception {
         // Instancié ici (et non déclaré comme bean) pour ne pas être enregistré une seconde
@@ -148,7 +154,6 @@ public class ConfigurationSecurite {
                         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy())
                         .ignoringRequestMatchers(ControleurJeton.MATCHER_BEARER, ControleurJeton.MATCHER_JSON,
                                 ControleurJeton.MATCHER_SANS_JETON))
-                .cors(Customizer.withDefaults())
                 .headers(h -> h
                         .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
                                 consoleH2 ? new NegatedRequestMatcher(PathRequest.toH2Console()) : AnyRequestMatcher.INSTANCE,
@@ -181,12 +186,42 @@ public class ConfigurationSecurite {
                             .anyRequest().authenticated();
                 });
 
+        List<String> origines = proprietes.getCors().getOriginesAutorisees().stream()
+                .map(String::strip).filter(o -> !o.isEmpty()).toList();
+        if (origines.isEmpty()) {
+            // Sans origine autorisée, le filtre CORS n'aurait rien à permettre et ajouterait
+            // Vary: Origin à toutes les réponses, ce qui fragmenterait les caches.
+            http.cors(AbstractHttpConfigurer::disable);
+        } else {
+            http.cors(c -> c.configurationSource(cors(origines)));
+        }
+
         if (consoleH2) {
             // Développement uniquement : la console H2 s'affiche dans des cadres et poste ses propres formulaires.
             http.csrf(c -> c.ignoringRequestMatchers(PathRequest.toH2Console()))
                     .headers(h -> h.frameOptions(f -> f.sameOrigin()));
         }
         return http.build();
+    }
+
+    /**
+     * Client web servi par une autre origine : jeton {@code Bearer} (jamais de cookie, donc
+     * pas d'{@code Access-Control-Allow-Credentials} ; le CSRF reste sans objet), écritures
+     * conditionnelles ({@code If-Match}) et lecture des validateurs et de {@code Location}.
+     */
+    private static CorsConfigurationSource cors(List<String> origines) {
+        CorsConfiguration configuration = new CorsConfiguration();
+        configuration.setAllowedOrigins(origines);
+        configuration.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        configuration.setAllowedHeaders(List.of(HttpHeaders.AUTHORIZATION, HttpHeaders.CONTENT_TYPE, HttpHeaders.ACCEPT,
+                HttpHeaders.IF_MATCH, HttpHeaders.IF_NONE_MATCH, HttpHeaders.IF_MODIFIED_SINCE));
+        configuration.setExposedHeaders(List.of(HttpHeaders.ETAG, HttpHeaders.LAST_MODIFIED, HttpHeaders.LOCATION,
+                HttpHeaders.RETRY_AFTER));
+        configuration.setAllowCredentials(false);
+        configuration.setMaxAge(Duration.ofHours(1));
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/**", configuration);
+        return source;
     }
 
     /** Lecture = GET ou HEAD (un cache ou une sonde peut n'émettre que HEAD). */
