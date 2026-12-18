@@ -9,6 +9,9 @@ import fr.isima.web.dons.service.RessourceIntrouvableException;
 import fr.isima.web.dons.service.VersionPerimeeException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.PropertyAccessException;
+import org.springframework.beans.TypeMismatchException;
+import org.springframework.core.convert.ConversionFailedException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.CacheControl;
@@ -18,11 +21,18 @@ import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.ClassUtils;
+import org.springframework.util.ObjectUtils;
+import org.springframework.validation.BindingErrorProcessor;
 import org.springframework.validation.BindingResult;
+import org.springframework.validation.DefaultBindingErrorProcessor;
+import org.springframework.validation.FieldError;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.InitBinder;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.WebRequest;
@@ -30,6 +40,8 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 import java.io.IOException;
+import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -51,6 +63,85 @@ public class GestionnaireErreurs extends ResponseEntityExceptionHandler {
 
     /** Attribut de requête portant le problème vers la page d'erreur HTML. */
     public static final String ATTRIBUT_PROBLEME = GestionnaireErreurs.class.getName() + ".probleme";
+
+    /** Longueur au-delà de laquelle une valeur refusée est abrégée dans le message. */
+    private static final int VALEUR_CITEE_MAX = 40;
+
+    /**
+     * Erreur de liaison d'un champ ({@code ?etats=FOO}) : message en français au lieu du
+     * message technique de Spring, qui cite les types Java et les annotations JPA.
+     */
+    private static final BindingErrorProcessor ERREURS_DE_LIAISON = new DefaultBindingErrorProcessor() {
+        @Override
+        public void processPropertyAccessException(PropertyAccessException e, BindingResult resultat) {
+            String champ = e.getPropertyName();
+            if (champ == null) {
+                super.processPropertyAccessException(e, resultat);
+                return;
+            }
+            String message = e instanceof TypeMismatchException incompatible
+                    ? messageConversion(incompatible) : "valeur invalide";
+            FieldError erreur = new FieldError(resultat.getObjectName(), champ, valeurCitee(e.getValue()), true,
+                    resultat.resolveMessageCodes(e.getErrorCode(), champ),
+                    getArgumentsForBindError(resultat.getObjectName(), champ), message);
+            erreur.wrap(e);
+            resultat.addError(erreur);
+        }
+    };
+
+    // ------------------------------------------------- erreurs de conversion
+
+    /**
+     * Une valeur qui ne se convertit pas (« abc » pour un nombre, « FOO » pour un état)
+     * reçoit le même message en français dans le problème JSON et sous le champ du
+     * formulaire HTML.
+     */
+    @InitBinder
+    public void traduireErreursDeConversion(WebDataBinder liaison) {
+        liaison.setBindingErrorProcessor(ERREURS_DE_LIAISON);
+    }
+
+    /**
+     * {@code « abc » n'est pas un nombre entier valide}, ou pour une énumération
+     * {@code « FOO » n'est pas une valeur reconnue (valeurs possibles : NEUF, …)}.
+     */
+    static String messageConversion(TypeMismatchException e) {
+        Object valeur = e.getValue();
+        Class<?> attendu = e.getRequiredType();
+        for (Throwable cause = e.getCause(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConversionFailedException echec) {
+                // Pour une liste (?etats=NEUF&etats=FOO), l'élément fautif et son type.
+                valeur = echec.getValue();
+                attendu = echec.getTargetType().getObjectType();
+                break;
+            }
+        }
+        String citee = "« " + valeurCitee(valeur) + " »";
+        if (attendu != null && attendu.isEnum()) {
+            return citee + " n'est pas une valeur reconnue (valeurs possibles : "
+                   + Arrays.stream(attendu.getEnumConstants()).map(c -> ((Enum<?>) c).name())
+                           .collect(Collectors.joining(", ")) + ")";
+        }
+        Class<?> type = attendu == null ? Object.class : ClassUtils.resolvePrimitiveIfNecessary(attendu);
+        if (type == Long.class || type == Integer.class || type == Short.class || type == BigInteger.class) {
+            return citee + " n'est pas un nombre entier valide";
+        }
+        if (Number.class.isAssignableFrom(type)) {
+            return citee + " n'est pas un nombre valide";
+        }
+        if (type == Boolean.class) {
+            return citee + " n'est ni true ni false";
+        }
+        return citee + " n'est pas une valeur valide";
+    }
+
+    /** Valeur refusée, abrégée : elle est renvoyée au client, pas besoin de la recopier entière. */
+    private static String valeurCitee(Object valeur) {
+        String texte = ObjectUtils.isArray(valeur)
+                ? String.join(", ", Arrays.stream(ObjectUtils.toObjectArray(valeur)).map(String::valueOf).toList())
+                : String.valueOf(valeur);
+        return texte.length() <= VALEUR_CITEE_MAX ? texte : texte.substring(0, VALEUR_CITEE_MAX) + "…";
+    }
 
     // ------------------------------------------------------------- métier
 
@@ -140,6 +231,12 @@ public class GestionnaireErreurs extends ResponseEntityExceptionHandler {
         if (erreurs != null) {
             proprietes.put("erreurs", erreursDeChamps(erreurs));
             detail = "La requête contient des données invalides : voir « erreurs ».";
+        }
+        if (e instanceof TypeMismatchException incompatible) {
+            // Paramètre de chemin ou de requête (/annonces/abc) : message en français.
+            String nom = incompatible.getPropertyName();
+            detail = (nom == null ? "Valeur invalide : " : "Paramètre « " + nom + " » invalide : ")
+                     + messageConversion(incompatible) + ".";
         }
         if (e instanceof MaxUploadSizeExceededException) {
             // Formulaire multipart refusé avant le contrôleur (spring.servlet.multipart.max-file-size).
