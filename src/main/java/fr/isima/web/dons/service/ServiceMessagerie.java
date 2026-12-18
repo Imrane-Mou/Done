@@ -148,6 +148,17 @@ public class ServiceMessagerie {
         return message;
     }
 
+    /**
+     * Accusé de lecture explicite, sans répondre : marque lus les messages reçus par
+     * l'appelant. Consulter une conversation ne marque rien ({@code GET} reste sûr).
+     */
+    @Transactional
+    public void marquerLus(Long conversationId, Long appelantId, VersionAttendue attendue) {
+        Conversation conversation = consulter(conversationId, appelantId);
+        attendue.verifier(conversation.getVersion());
+        depotMessage.marquerLusPour(conversationId, appelantId);
+    }
+
     private static Conversation charger(Conversation conversation) {
         conversation.getInitiateur().getPseudo();
         conversation.getDestinataire().getPseudo();

@@ -13,6 +13,14 @@
         <a th:if="${conversation.annonceId != null}" th:href="@{/annonces/{id}(id=${conversation.annonceId})}">voir l'annonce</a>
         <a th:if="${conversation.lotId != null}" th:href="@{/lots/{id}(id=${conversation.lotId})}">voir le lot</a>
     </p>
+    <!-- Accusé de lecture sans répondre : PATCH, comme l'API (consulter le fil ne marque rien). -->
+    <form th:if="${conversation.nonLus > 0}" th:action="@{/conversations/{id}(id=${conversation.id})}" method="post"
+          class="en-ligne">
+        <input type="hidden" name="_method" value="PATCH">
+        <input type="hidden" name="lu" value="true">
+        <button type="submit" class="bouton secondaire petit"
+                th:text="|Marquer comme lu (${conversation.nonLus} non lu${conversation.nonLus > 1 ? 's' : ''})|">Marquer comme lu</button>
+    </form>
 
     <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
     <p class="vide" th:if="${messages.isEmpty()}">Aucun message pour l'instant : écrivez le premier.</p>

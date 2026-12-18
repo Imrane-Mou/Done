@@ -5,6 +5,7 @@ import fr.isima.web.dons.domaine.Conversation;
 import fr.isima.web.dons.domaine.Message;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.ServiceMessagerie;
+import fr.isima.web.dons.service.VersionAttendue;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
 import fr.isima.web.dons.web.lot.ControleurLot;
 import fr.isima.web.dons.web.support.Conditionnel;
@@ -12,6 +13,7 @@ import fr.isima.web.dons.web.support.PageDto;
 import fr.isima.web.dons.web.support.Pagination;
 import fr.isima.web.dons.web.support.Redirections;
 import fr.isima.web.dons.web.support.TypesMedias;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -35,6 +37,7 @@ import org.springframework.util.DigestUtils;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -56,7 +59,8 @@ import static org.springframework.hateoas.server.mvc.WebMvcLinkBuilder.methodOn;
 /**
  * Messagerie interne ({@code /conversations/**}), réservée aux participants, jamais
  * en cache partagé. {@code POST /conversations} est idempotent : {@code 303 See Other}
- * vers la conversation existante plutôt qu'un doublon.
+ * vers la conversation existante plutôt qu'un doublon. Les messages reçus sont marqués
+ * lus par une réponse ou par {@code PATCH {"lu": true}} ; jamais par une lecture.
  */
 @Controller
 @RequestMapping("/conversations")
@@ -64,9 +68,15 @@ public class ControleurConversation {
 
     static final MediaType[] PRODUITS_HAL = {TypesMedias.HAL_TYPE, TypesMedias.HAL_FORMS_TYPE, MediaType.APPLICATION_JSON};
     static final LinkRelation MESSAGES = LinkRelation.of("messages");
+    static final String TYPE = "conversation";
+    static final String MERGE_PATCH = "application/merge-patch+json";
     private static final int MESSAGES_PAR_PAGE = 50;
     private static final Sort TRI_CONVERSATIONS = Sort.by(Sort.Order.desc("dernierMessageLe"), Sort.Order.desc("id"));
     private static final Sort TRI_MESSAGES = Sort.by(Sort.Order.asc("dateEnvoi"), Sort.Order.asc("id"));
+
+    /** Corps de {@code PATCH /conversations/{id}} : {@code {"lu": true}}. */
+    public record ModificationConversation(Boolean lu) {
+    }
 
     private final ServiceMessagerie service;
 
@@ -171,6 +181,19 @@ public class ControleurConversation {
         return ResponseEntity.created(modele.getRequiredLink(IanaLinkRelations.SELF).toUri()).body(modele);
     }
 
+    /**
+     * Accusé de lecture explicite : {@code {"lu": true}} marque lus les messages reçus, sans
+     * répondre. {@code If-Match} est facultatif, comme pour l'ajout d'une photo : marquer lu
+     * n'écrase aucune donnée. S'il est présent, il est vérifié ({@code 412}).
+     */
+    @PatchMapping(value = "/{id}", consumes = {MERGE_PATCH, MediaType.APPLICATION_JSON_VALUE})
+    public ResponseEntity<Void> marquerLus(@PathVariable Long id, @RequestBody ModificationConversation modification,
+                                           @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                           HttpServletRequest requete) {
+        accuserLecture(id, modification.lu(), moi, requete);
+        return ResponseEntity.noContent().build();
+    }
+
     // ================================================================= HTML
 
     @GetMapping(produces = MediaType.TEXT_HTML_VALUE)
@@ -202,12 +225,14 @@ public class ControleurConversation {
                 : (int) Math.max(0, (service.nombreMessages(id) - 1) / MESSAGES_PAR_PAGE);
         Page<Message> messages = service.messages(id, moi.getId(),
                 PageRequest.of(numero, MESSAGES_PAR_PAGE, TRI_MESSAGES));
-        if (Conditionnel.nonModifie(requete, etag(conversation, messages, "html", moi),
+        // Le bouton « Marquer comme lu » dépend des messages non lus de toutes les pages.
+        long nonLus = service.nonLus(moi.getId(), List.of(id)).getOrDefault(id, 0L);
+        if (Conditionnel.nonModifie(requete, etag(conversation, messages, "html-n" + nonLus, moi),
                 conversation.getDernierMessageLe(), ConfigurationCache.PRIVE)) {
             return null;
         }
         Conditionnel.cache(requete, ConfigurationCache.PRIVE);
-        modele.addAttribute("conversation", ConversationDto.de(conversation, moi.getId(), null))
+        modele.addAttribute("conversation", ConversationDto.de(conversation, moi.getId(), nonLus))
                 .addAttribute("messages", messages.map(m -> MessageDto.de(m, moi.getId())).getContent())
                 .addAttribute("page", PageDto.de(messages));
         if (!modele.containsAttribute("nouveauMessage")) {
@@ -239,7 +264,27 @@ public class ControleurConversation {
         return Redirections.voirAutre("/conversations/{id}#dernier", id);
     }
 
+    /** {@code _method=PATCH} : « Marquer comme lu », puis retour au fil. */
+    @PatchMapping(value = "/{id}", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
+    public ModelAndView marquerLusDepuisFormulaire(@PathVariable Long id,
+                                                   @RequestParam(defaultValue = "true") boolean lu,
+                                                   @AuthenticationPrincipal UtilisateurAuthentifie moi,
+                                                   HttpServletRequest requete) {
+        accuserLecture(id, lu, moi, requete);
+        return Redirections.voirAutre("/conversations/{id}", id);
+    }
+
     // ---------------------------------------------------------------- interne
+
+    private void accuserLecture(Long id, Boolean lu, UtilisateurAuthentifie moi, HttpServletRequest requete) {
+        VersionAttendue attendue = Conditionnel.versionAttendueFacultative(requete, TYPE, id);
+        if (Boolean.TRUE.equals(lu)) {
+            service.marquerLus(id, moi.getId(), attendue);
+        } else {
+            // Un message reçu ne redevient pas « non lu » : opération sans effet, accès vérifié.
+            service.consulter(id, moi.getId());
+        }
+    }
 
     private Page<Conversation> lister(Long annonceId, Long lotId, Pageable pagination, UtilisateurAuthentifie moi) {
         return service.mesConversations(moi.getId(), annonceId, lotId,
@@ -264,7 +309,8 @@ public class ControleurConversation {
     private static List<Link> liens(Conversation conversation) {
         Long id = conversation.getId();
         List<Link> liens = new ArrayList<>(List.of(
-                lienSelf(id).andAffordance(afford(methodOn(ControleurConversation.class).envoyer(id, null, null))),
+                lienSelf(id).andAffordance(afford(methodOn(ControleurConversation.class).envoyer(id, null, null)))
+                        .andAffordance(afford(methodOn(ControleurConversation.class).marquerLus(id, null, null, null))),
                 linkTo(ControleurConversation.class).slash(id).slash("messages").withRel(MESSAGES),
                 linkTo(ControleurConversation.class).withRel(IanaLinkRelations.COLLECTION)));
         if (conversation.getAnnonce() != null) {
@@ -302,7 +348,7 @@ public class ControleurConversation {
                                UtilisateurAuthentifie moi) {
         String empreinte = messages.stream().map(m -> m.getId() + ":" + m.getVersion())
                 .collect(Collectors.joining(",")) + "|" + messages.getTotalElements() + "|" + messages.getNumber();
-        return Conditionnel.etagRessource("conversation", conversation.getId(), conversation.getVersion(),
+        return Conditionnel.etagRessource(TYPE, conversation.getId(), conversation.getVersion(),
                 DigestUtils.md5DigestAsHex(empreinte.getBytes(StandardCharsets.UTF_8)).substring(0, 10)
                         + "-" + variante + "-u" + moi.getId());
     }

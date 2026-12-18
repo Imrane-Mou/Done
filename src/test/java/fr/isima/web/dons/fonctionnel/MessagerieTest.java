@@ -16,9 +16,13 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -111,6 +115,73 @@ class MessagerieTest extends TestFonctionnelSansTransaction {
         mvc.perform(get(url + "/messages").accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie")))
                 .andExpect(jsonPath("$.page.totalElements").value(3))
                 .andExpect(jsonPath("$._links.conversation.href").value("http://localhost" + url));
+    }
+
+    /**
+     * Accusé de lecture explicite : {@code PATCH {"lu": true}} marque lus les messages reçus
+     * sans répondre. Consulter le fil n'en vaut pas un ({@code GET} reste sûr).
+     */
+    @Test
+    void patchLu_marqueLusLesMessagesRecusSansRepondre() throws Exception {
+        String url = ouvrir("lucie", "{\"annonceId\":" + annonceId + "}", 201);
+        envoyer(url, "lucie", "Bonjour");
+        envoyer(url, "lucie", "Toujours disponible ?");
+
+        mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                .andExpect(status().isOk());
+        mvc.perform(get("/conversations").accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                .andExpect(jsonPath("$._embedded.conversations[0].nonLus").value(2));
+        mvc.perform(get(url).accept("application/prs.hal-forms+json").header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                .andExpect(jsonPath("$._templates.marquerLus.method").value("PATCH"))
+                .andExpect(jsonPath("$._templates.marquerLus.properties[*].name", hasItem("lu")));
+
+        mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .contentType("application/merge-patch+json").content("{\"lu\":true}"))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/conversations").accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                .andExpect(jsonPath("$._embedded.conversations[0].nonLus").value(0));
+        mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie")))
+                .andExpect(jsonPath("$._embedded.messages", hasSize(2)))
+                .andExpect(jsonPath("$._embedded.messages[*].lu", everyItem(is(true))));
+    }
+
+    /** {@code If-Match} facultatif (marquer lu n'écrase aucune donnée), mais vérifié s'il est présent. */
+    @Test
+    void patchLu_ifMatchPerime412_nonParticipant403_anonyme401() throws Exception {
+        String url = ouvrir("lucie", "{\"annonceId\":" + annonceId + "}", 201);
+        String id = url.substring(url.lastIndexOf('/') + 1);
+
+        mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .header(HttpHeaders.IF_MATCH, "\"conversation-" + id + "-99-hal\"")
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lu\":true}"))
+                .andExpect(status().isPreconditionFailed());
+        mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .header(HttpHeaders.IF_MATCH, etag(url, "marie"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lu\":true}"))
+                .andExpect(status().isNoContent());
+        mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("karim"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"lu\":true}"))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content("{\"lu\":true}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void html_marquerCommeLu_boutonPuis303() throws Exception {
+        String url = ouvrir("lucie", "{\"annonceId\":" + annonceId + "}", 201);
+        envoyer(url, "lucie", "Bonjour Marie");
+        Cookie marie = new Cookie("jeton", jetonPour("marie"));
+
+        mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(marie))
+                .andExpect(content().string(containsString("Marquer comme lu")));
+        mvc.perform(post(url).with(Csrf.jeton()).cookie(marie).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED).param("_method", "PATCH").param("lu", "true"))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, url));
+        mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(marie))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("Marquer comme lu"))));
     }
 
     @Test
