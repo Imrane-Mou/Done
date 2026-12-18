@@ -404,9 +404,9 @@ public class ControleurAnnonce {
 
     /**
      * ETag d'une annonce pour un appelant : la représentation d'un appelant
-     * authentifié est personnalisée (affordances du donneur, pseudo et jeton CSRF
-     * de la page HTML…), son ETag l'est donc aussi — y compris d'un utilisateur à
-     * l'autre sur un même navigateur.
+     * authentifié est personnalisée (affordances du donneur, favori, pseudo…), son
+     * ETag l'est donc aussi — y compris d'un utilisateur à l'autre sur un même
+     * navigateur. Le jeton CSRF de la page HTML est ajouté par {@link Conditionnel}.
      */
     static String etag(Long id, long version, Long donneurId, MediaType media, Long appelantId, boolean enFavori) {
         String perspective = appelantId == null ? ""

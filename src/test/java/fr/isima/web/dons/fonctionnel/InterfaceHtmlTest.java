@@ -126,6 +126,43 @@ class InterfaceHtmlTest extends TestFonctionnelBase {
                 .andExpect(status().isNotModified());
     }
 
+    /**
+     * La page d'un utilisateur connecté contient le jeton CSRF (formulaire de déconnexion de
+     * la barre de navigation, actions). Il est renouvelé à la connexion et à la déconnexion :
+     * un {@code 304} ferait alors réafficher des formulaires refusés à l'envoi ({@code 403}).
+     */
+    @Test
+    void pageConnectee_jetonCsrfRenouvele_200AvecLeNouveauJetonEtNon304() throws Exception {
+        String url = "/annonces/" + depotAnnonce.findAll().getFirst().getId();
+        Cookie avant = new Cookie(Csrf.COOKIE, "jeton-csrf-avant-deconnexion");
+        String etag = mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(cookie("marie"), avant))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("value=\"jeton-csrf-avant-deconnexion\"")))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        // Même jeton : la page en cache reste valable.
+        mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(cookie("marie"), avant)
+                        .header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isNotModified());
+
+        // Déconnexion puis reconnexion : nouveau jeton, la page doit être renvoyée.
+        Cookie apres = new Cookie(Csrf.COOKIE, "jeton-csrf-apres-reconnexion");
+        mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(cookie("marie"), apres)
+                        .header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ETAG, not(etag)))
+                .andExpect(content().string(allOf(containsString("value=\"jeton-csrf-apres-reconnexion\""),
+                        not(containsString("jeton-csrf-avant-deconnexion")))));
+
+        // Cookie CSRF expiré : un nouveau jeton est émis, avec une nouvelle page.
+        MvcResult sansCookie = mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(cookie("marie"))
+                        .header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isOk())
+                .andReturn();
+        assertThat(sansCookie.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anySatisfy(c -> assertThat(c).startsWith(Csrf.COOKIE + "=").doesNotStartWith(Csrf.COOKIE + "=;"));
+    }
+
     @Test
     void creationEditionStatutRetrait_parFormulaires() throws Exception {
         // Création (publication immédiate)
