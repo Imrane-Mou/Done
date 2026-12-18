@@ -74,7 +74,8 @@ public final class CatalogueDocumentation {
         relation("mes-conversations", "Mes conversations", "GET", "Conversations de l'appelant.");
 
         erreur("introuvable", "Ressource introuvable", "404",
-                "La ressource n'existe pas, ou n'est pas visible pour vous (un brouillon d'autrui, par exemple).");
+                "La ressource n'existe pas, ou n'est pas visible pour vous (brouillon, recherche ou "
+                + "conversation d'autrui).");
         erreur("validation", "Requête invalide", "400",
                 "Paramètres ou corps invalides ; la propriété « erreurs » détaille chaque champ.");
         erreur("regle-metier", "Règle métier non respectée", "422",
@@ -90,7 +91,7 @@ public final class CatalogueDocumentation {
         erreur("doublon", "Valeur déjà utilisée", "409",
                 "La valeur doit être unique (pseudo, adresse, nom de recherche…) ; « champ » indique laquelle.");
         erreur("acces-refuse", "Accès refusé", "403",
-                "Action réservée au propriétaire de la ressource ou aux participants de la conversation.");
+                "Action réservée au propriétaire de la ressource.");
         erreur("authentification-requise", "Authentification requise", "401",
                 "Obtenez un jeton par POST /jetons puis envoyez-le dans l'en-tête Authorization: Bearer.");
         erreur("identifiants-invalides", "Identifiants invalides", "401", "Pseudo ou mot de passe incorrect.");

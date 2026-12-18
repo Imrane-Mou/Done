@@ -225,8 +225,8 @@ une et en ajouter une autre, sous une nouvelle URL.
 | `/inscription`, `/connexion` | GET | HTML | formulaires | 200 |
 | `/conversations` | GET | HTML, HAL | mes conversations (`?annonce=`, `?lot=`) | 200, 401 |
 | `/conversations` | POST | HAL | ouvrir sur une annonce ou un lot | 201, 303, 403, 422 |
-| `/conversations/{id}` | GET | HTML, HAL | fil et messages | 200, 304, 403 |
-| `/conversations/{id}/messages` | GET, POST | HAL | lire, envoyer (notifie le destinataire) | 200, 201, 403, 422 |
+| `/conversations/{id}` | GET | HTML, HAL | fil et messages | 200, 304, 404 |
+| `/conversations/{id}/messages` | GET, POST | HAL | lire, envoyer (notifie le destinataire) | 200, 201, 404, 422 |
 | `/` | GET | HTML, HAL | accueil, point d'entrée hypermédia | 200, 304 |
 | `/mots-cles`, `/zones` | GET | HAL | autocomplétion, zones utilisées | 200, 304 |
 | `/documentation/{rel}` | GET | HTML | documentation des relations (CURIE) | 200, 404 |

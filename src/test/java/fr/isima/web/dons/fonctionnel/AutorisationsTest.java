@@ -27,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Autorisations, vérifiées dans les services : anonyme ⇒ 401 sur les écritures ;
- * non-propriétaire ⇒ 403 ; brouillon d'autrui ⇒ 404 ; non-participant ⇒ 403.
+ * non-propriétaire ⇒ 403 ; brouillon, recherche ou conversation d'autrui ⇒ 404.
  */
 class AutorisationsTest extends TestFonctionnelBase {
 
@@ -160,17 +160,17 @@ class AutorisationsTest extends TestFonctionnelBase {
     }
 
     @Test
-    void conversation_nonParticipant_403() throws Exception {
+    void conversation_nonParticipant_404() throws Exception {
         String karim = bearer("karim");
         mvc.perform(get("/conversations/" + conversation).accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, karim))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         mvc.perform(get("/conversations/" + conversation + "/messages").accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, karim))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         mvc.perform(post("/conversations/" + conversation + "/messages").header(HttpHeaders.AUTHORIZATION, karim)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"contenu\":\"Intrus\"}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         for (String participant : new String[]{"marie", "lucie"}) {
             mvc.perform(get("/conversations/" + conversation).accept(MediaType.APPLICATION_JSON)
                             .header(HttpHeaders.AUTHORIZATION, bearer(participant)))

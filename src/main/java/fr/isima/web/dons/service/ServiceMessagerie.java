@@ -23,7 +23,9 @@ import java.util.Optional;
 
 /**
  * Messagerie interne entre demandeur et donneur, à propos d'une annonce ou d'un
- * lot. Seuls les participants accèdent à une conversation ({@code 403} sinon).
+ * lot. Seuls les participants accèdent à une conversation : pour les autres, elle est
+ * introuvable ({@code 404}), comme un brouillon ou une recherche d'autrui — un tiers
+ * n'apprend même pas qu'elle existe.
  */
 @Service
 @Transactional(readOnly = true)
@@ -70,14 +72,12 @@ public class ServiceMessagerie {
         return resultat;
     }
 
-    /** @throws AccesRefuseException si l'appelant n'est pas participant */
+    /** @throws RessourceIntrouvableException si elle n'existe pas ou si l'appelant n'y participe pas */
     public Conversation consulter(Long id, Long appelantId) {
-        Conversation conversation = depot.findAvecParticipantsById(id)
+        return depot.findAvecParticipantsById(id)
+                .filter(conversation -> conversation.aPourParticipant(appelantId))
+                .map(ServiceMessagerie::charger)
                 .orElseThrow(() -> RessourceIntrouvableException.de("Conversation", id));
-        if (!conversation.aPourParticipant(appelantId)) {
-            throw new AccesRefuseException("Seuls les participants peuvent consulter cette conversation");
-        }
-        return charger(conversation);
     }
 
     public Page<Message> messages(Long conversationId, Long appelantId, Pageable pagination) {

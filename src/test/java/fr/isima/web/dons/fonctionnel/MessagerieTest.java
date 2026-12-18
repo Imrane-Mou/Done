@@ -16,6 +16,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -148,7 +149,7 @@ class MessagerieTest extends TestFonctionnelSansTransaction {
 
     /** {@code If-Match} facultatif (marquer lu n'écrase aucune donnée), mais vérifié s'il est présent. */
     @Test
-    void patchLu_ifMatchPerime412_nonParticipant403_anonyme401() throws Exception {
+    void patchLu_ifMatchPerime412_nonParticipant404_anonyme401() throws Exception {
         String url = ouvrir("lucie", "{\"annonceId\":" + annonceId + "}", 201);
         String id = url.substring(url.lastIndexOf('/') + 1);
 
@@ -162,7 +163,7 @@ class MessagerieTest extends TestFonctionnelSansTransaction {
                 .andExpect(status().isNoContent());
         mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("karim"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"lu\":true}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         mvc.perform(patch(url).contentType(MediaType.APPLICATION_JSON).content("{\"lu\":true}"))
                 .andExpect(status().isUnauthorized());
     }
@@ -200,15 +201,19 @@ class MessagerieTest extends TestFonctionnelSansTransaction {
                 .andExpect(status().isOk());
     }
 
+    /** Pour un tiers, la conversation est introuvable : même réponse que pour un numéro inexistant. */
     @Test
-    void nonParticipant_403_anonyme_401() throws Exception {
+    void nonParticipant_404_anonyme_401() throws Exception {
         String url = ouvrir("lucie", "{\"annonceId\":" + annonceId + "}", 201);
 
         mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("karim")))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.type").value(endsWith("/documentation/erreurs/introuvable")));
+        mvc.perform(get("/conversations/999999").accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("karim")))
+                .andExpect(status().isNotFound());
         mvc.perform(post(url + "/messages").header(HttpHeaders.AUTHORIZATION, bearer("karim"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"contenu\":\"Intrus\"}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         mvc.perform(get(url).accept(HAL)).andExpect(status().isUnauthorized());
         mvc.perform(get("/conversations").accept(HAL)).andExpect(status().isUnauthorized());
     }
