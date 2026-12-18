@@ -206,10 +206,24 @@ public class ProprietesApplication implements EnvironmentAware {
 
     public static class Notifications {
 
+        /**
+         * Vrai (par défaut) : les notifications sont enregistrées et diffusées hors du fil de la
+         * requête, après validation de sa transaction (cf. {@code ConfigurationNotifications}).
+         */
+        private boolean asynchrones = true;
+
         @Valid
         private final Rattrapage rattrapage = new Rattrapage();
 
         private final Email email = new Email();
+
+        public boolean isAsynchrones() {
+            return asynchrones;
+        }
+
+        public void setAsynchrones(boolean asynchrones) {
+            this.asynchrones = asynchrones;
+        }
 
         public Rattrapage getRattrapage() {
             return rattrapage;

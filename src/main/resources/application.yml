@@ -31,6 +31,9 @@ spring:
   web.locale: fr
   web.locale-resolver: fixed
   threads.virtual.enabled: true
+  # L'exécuteur des notifications (ConfigurationNotifications) est un Executor : sans « force »,
+  # Spring Boot renoncerait au sien (applicationTaskExecutor, fils virtuels).
+  task.execution.mode: force
   # Envoi de photos par formulaire : 2 Mo par photo (Photo.TAILLE_MAX). Seuil d'écriture
   # sur disque au-dessus de la taille maximale : un envoi reste en mémoire, aucun
   # fichier temporaire n'est créé sur l'instance.
@@ -38,6 +41,12 @@ spring:
     max-file-size: 2MB
     max-request-size: 3MB
     file-size-threshold: 4MB
+  # Délais SMTP bornés (ms) : un serveur de courrier muet ne bloque pas indéfiniment un fil
+  # de notification (JavaMail attend sans limite par défaut).
+  mail.properties:
+    mail.smtp.connectiontimeout: 5000
+    mail.smtp.timeout: 5000
+    mail.smtp.writetimeout: 5000
 
 server:
   port: ${PORT:8080}
@@ -88,6 +97,8 @@ app:
       blocage: PT5M
       capacite: 10000
   notifications:
+    # Notifications et courriels hors du fil de la requête (false : dans le fil, cf. tests).
+    asynchrones: true
     rattrapage:
       actif: false
       periode: PT5M

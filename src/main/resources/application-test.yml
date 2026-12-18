@@ -6,3 +6,7 @@ spring:
     username: sa
     password:
   flyway.locations: classpath:db/migration
+
+# Notifications dans le fil de la requête : un test lit leurs effets dès la réponse
+# (NotificationsAsynchronesTest vérifie, lui, la diffusion asynchrone).
+app.notifications.asynchrones: false

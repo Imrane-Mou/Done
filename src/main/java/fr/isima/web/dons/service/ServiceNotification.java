@@ -17,6 +17,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,6 +28,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
+import static fr.isima.web.dons.config.ConfigurationNotifications.EXECUTEUR;
 import static fr.isima.web.dons.depot.SpecificationsAnnonce.aPourId;
 import static fr.isima.web.dons.depot.SpecificationsAnnonce.correspondA;
 import static fr.isima.web.dons.depot.SpecificationsAnnonce.publieesApres;
@@ -39,6 +41,9 @@ import static fr.isima.web.dons.depot.SpecificationsAnnonce.publieesApres;
  * recherche interactive ({@code correspondA(criteres).and(aPourId(id))}) : une
  * recherche sauvegardée ne peut pas notifier autre chose que ce qu'elle afficherait.
  * L'unicité {@code (destinataire, recherche, annonce)} rend l'opération idempotente.
+ * <p>
+ * Les écouteurs s'exécutent hors du fil de la requête ({@code @Async}, cf.
+ * {@code ConfigurationNotifications}) : la requête n'attend ni les notifications ni les courriels.
  */
 @Service
 @Transactional(readOnly = true)
@@ -73,6 +78,7 @@ public class ServiceNotification {
      * publication annulée), dans une transaction distincte. Un échec ici n'annule pas
      * la publication déjà validée : il est journalisé, le rattrapage pourra le rejouer.
      */
+    @Async(EXECUTEUR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void surAnnoncePubliee(AnnoncePubliee evenement) {
@@ -87,6 +93,7 @@ public class ServiceNotification {
      * Un message a été envoyé : le destinataire est notifié (si son interrupteur
      * global le permet), au plus une notification non lue par conversation.
      */
+    @Async(EXECUTEUR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void surMessageEnvoye(MessageEnvoye evenement) {
@@ -98,6 +105,7 @@ public class ServiceNotification {
     }
 
     /** Une annonce vient d'être réservée : le bénéficiaire est prévenu (même logique d'échec que ci-dessus). */
+    @Async(EXECUTEUR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void surAnnonceReservee(AnnonceReservee evenement) {
