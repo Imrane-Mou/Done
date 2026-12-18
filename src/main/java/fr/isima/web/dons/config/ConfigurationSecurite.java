@@ -31,8 +31,13 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.header.writers.ContentSecurityPolicyHeaderWriter;
+import org.springframework.security.web.header.writers.DelegatingRequestMatcherHeaderWriter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy;
 import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.AnyRequestMatcher;
+import org.springframework.security.web.util.matcher.NegatedRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
@@ -48,7 +53,9 @@ import java.util.List;
  *   <li>authentification par jeton signé (en-tête {@code Bearer} ou cookie) ;</li>
  *   <li>pas de {@code formLogin} (il crée une session) ni de cache de requête ;</li>
  *   <li>CSRF par cookie ({@code CookieCsrfTokenRepository}) pour les requêtes du
- *       navigateur, exempté pour celles qui ne peuvent pas être forgées par un site tiers.</li>
+ *       navigateur, exempté pour celles qui ne peuvent pas être forgées par un site tiers ;</li>
+ *   <li>politique de sécurité du contenu restreinte à la même origine, référent limité
+ *       à la même origine.</li>
  * </ul>
  */
 @Configuration(proxyBeanMethods = false)
@@ -61,6 +68,15 @@ public class ConfigurationSecurite {
             "/mots-cles", "/zones", "/documentation", "/documentation/**", "/inscription", "/connexion",
             "/css/**", "/js/**", "/favicon.ico", "/error"
     };
+
+    /**
+     * Les gabarits n'ont ni script, ni style, ni gestionnaire d'événement en ligne, et ne
+     * chargent rien d'un autre site : tout est restreint à la même origine. Une balise
+     * injectée ne pourrait ni exécuter de script, ni poster un formulaire ailleurs, ni
+     * faire encadrer la page.
+     */
+    static final String POLITIQUE_DE_CONTENU = "default-src 'self'; object-src 'none'; base-uri 'self'; "
+            + "form-action 'self'; frame-ancestors 'none'";
 
     /** Formulaires HTML d'écriture : réservés aux utilisateurs connectés. */
     private static final String[] FORMULAIRES_AUTHENTIFIES = {
@@ -113,11 +129,17 @@ public class ConfigurationSecurite {
         // fois comme filtre de servlet hors de la chaîne de sécurité.
         FiltreJeton filtreJeton = new FiltreJeton(serviceJeton, serviceDetails, cookieJeton, pointEntreeNegocie);
 
+        // Lax plutôt que Strict : le cookie suit une navigation venue d'un autre site, sans quoi
+        // la page d'arrivée poserait un nouveau jeton et invaliderait les formulaires déjà
+        // ouverts dans d'autres onglets. Il n'accompagne pas un POST venu d'ailleurs.
+        CookieCsrfTokenRepository depotCsrf = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        depotCsrf.setCookieCustomizer(c -> c.sameSite("Lax"));
+
         // HTTP Basic doit passer par le même gestionnaire (donc la même limitation) que POST /jetons.
         http.authenticationManager(gestionnaireAuthentification)
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .requestCache(c -> c.requestCache(new NullRequestCache()))
-                .csrf(c -> c.csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
+                .csrf(c -> c.csrfTokenRepository(depotCsrf)
                         .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
                         // Authentification par jeton : chaque requête « s'authentifie », ce qui
                         // déclencherait le renouvellement du jeton CSRF à CHAQUE requête (image,
@@ -127,6 +149,14 @@ public class ConfigurationSecurite {
                         .ignoringRequestMatchers(ControleurJeton.MATCHER_BEARER, ControleurJeton.MATCHER_JSON,
                                 ControleurJeton.MATCHER_SANS_JETON))
                 .cors(Customizer.withDefaults())
+                .headers(h -> h
+                        .addHeaderWriter(new DelegatingRequestMatcherHeaderWriter(
+                                consoleH2 ? new NegatedRequestMatcher(PathRequest.toH2Console()) : AnyRequestMatcher.INSTANCE,
+                                new ContentSecurityPolicyHeaderWriter(POLITIQUE_DE_CONTENU)))
+                        // Le formulaire d'envoi de photos porte le jeton CSRF dans son URL, qui
+                        // devient celle de la page affichée en cas d'erreur (413, 400) : l'en-tête
+                        // Referer ne doit pas la transmettre à un autre site.
+                        .referrerPolicy(r -> r.policy(ReferrerPolicy.SAME_ORIGIN)))
                 // Confort pour curl / CLI ; le point d'entrée négocié remplace le défi Basic.
                 .httpBasic(b -> b.authenticationEntryPoint(pointEntreeNegocie))
                 .formLogin(AbstractHttpConfigurer::disable)
