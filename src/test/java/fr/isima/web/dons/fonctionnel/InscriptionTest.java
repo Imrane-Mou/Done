@@ -1,9 +1,11 @@
 package fr.isima.web.dons.fonctionnel;
 
+import fr.isima.web.dons.Csrf;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -75,6 +77,32 @@ class InscriptionTest extends TestFonctionnelBase {
         mvc.perform(post("/utilisateurs").contentType(MediaType.APPLICATION_JSON)
                         .content(inscription("a!", "pas-une-adresse")))
                 .andExpect(status().isBadRequest());
+    }
+
+    /**
+     * BCrypt refuse un mot de passe de plus de 72 <b>octets</b> : 40 « é » font 40 caractères,
+     * mais 80 octets en UTF-8. Erreur de saisie (400 sur le champ), pas erreur serveur (500).
+     */
+    @Test
+    void inscrire_motDePasseDePlusDe72Octets_400SurLeChamp() throws Exception {
+        String corps = """
+                {"pseudo":"lucie","email":"lucie@exemple.fr","motDePasse":"%s","nomAffichage":"Lucie"}
+                """.formatted("é".repeat(40));
+        mvc.perform(post("/utilisateurs").contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.APPLICATION_JSON).content(corps))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.erreurs[0].champ").value("motDePasse"))
+                .andExpect(jsonPath("$.erreurs[0].message").value(containsString("72 octets")));
+    }
+
+    @Test
+    void inscrire_formulaireMotDePasseDePlusDe72Octets_400FormulaireReaffiche() throws Exception {
+        mvc.perform(post("/utilisateurs").with(Csrf.jeton()).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("pseudo", "lucie").param("email", "lucie@exemple.fr")
+                        .param("motDePasse", "é".repeat(40)).param("nomAffichage", "Lucie"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(containsString("72 octets")));
     }
 
     @Test
