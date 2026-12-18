@@ -64,7 +64,8 @@ server:
     mime-types: text/html,text/css,application/json,application/hal+json,application/prs.hal-forms+json
 
 management:
-  endpoints.web.exposure.include: health,info
+  # health et info : publics (sondes) ; metrics : rôle ADMIN (ConfigurationSecurite).
+  endpoints.web.exposure.include: health,info,metrics
   # /actuator/health/liveness et /actuator/health/readiness : sondes du répartiteur de charge.
   endpoint.health.probes.enabled: true
   info.env.enabled: true

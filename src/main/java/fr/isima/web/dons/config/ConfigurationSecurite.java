@@ -1,5 +1,6 @@
 package fr.isima.web.dons.config;
 
+import fr.isima.web.dons.domaine.Role;
 import fr.isima.web.dons.securite.AuthentificationLimitee;
 import fr.isima.web.dons.securite.CookieJeton;
 import fr.isima.web.dons.securite.FiltreJeton;
@@ -181,6 +182,8 @@ public class ConfigurationSecurite {
                     a.requestMatchers(lecture(FORMULAIRES_AUTHENTIFIES)).authenticated();
                     a.requestMatchers(lecture(LECTURE_PUBLIQUE)).permitAll();
                     a.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/info").permitAll()
+                            // Métriques (mémoire, requêtes, pool de connexions…) : administrateur seulement.
+                            .requestMatchers("/actuator/metrics", "/actuator/metrics/**").hasRole(Role.ADMIN.name())
                             .requestMatchers(HttpMethod.POST, "/utilisateurs", "/jetons").permitAll()
                             .requestMatchers(HttpMethod.DELETE, "/jetons").permitAll()
                             .anyRequest().authenticated();
