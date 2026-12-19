@@ -45,10 +45,13 @@ public class ModificationAnnonce {
     @Length(max = 30)
     private String reservePour;
 
+    /** Identifiant de la nouvelle catégorie ({@code /categories/{id}}). */
+    private Long categorie;
+
     public DonneesAnnonce versDonnees() {
         String beneficiaire = reservePour == null || reservePour.isBlank() ? null : reservePour.strip();
         return new DonneesAnnonce(titre, description, etat, codePostal, ville, modeRemise, motsCles, statut,
-                beneficiaire);
+                beneficiaire, categorie);
     }
 
     public String getTitre() {
@@ -121,5 +124,13 @@ public class ModificationAnnonce {
 
     public void setReservePour(String reservePour) {
         this.reservePour = reservePour;
+    }
+
+    public Long getCategorie() {
+        return categorie;
+    }
+
+    public void setCategorie(Long categorie) {
+        this.categorie = categorie;
     }
 }

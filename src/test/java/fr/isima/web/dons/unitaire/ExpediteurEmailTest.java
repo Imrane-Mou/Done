@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.Conversation;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.Etat;
@@ -50,7 +51,7 @@ class ExpediteurEmailTest {
         marie = avecId(new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie"), 1L);
         lucie = avecId(new Utilisateur("lucie", "lucie@exemple.fr", "hash", "Lucie"), 2L);
         annonce = avecId(new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer", Etat.A_REPARER,
-                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), 42L);
+                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null)), 42L);
     }
 
     private static <T> T avecId(T entite, Long id) {

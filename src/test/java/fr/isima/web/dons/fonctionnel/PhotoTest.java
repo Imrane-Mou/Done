@@ -60,8 +60,15 @@ class PhotoTest extends TestFonctionnelBase {
 
     /** Vraie image PNG (1 × 1 pixel), pour un aller-retour octet pour octet. */
     private static byte[] imagePng() throws IOException {
+        return imagePng(0);
+    }
+
+    /** Image PNG d'un pixel de la couleur donnée : deux couleurs, deux contenus distincts. */
+    private static byte[] imagePng(int couleur) throws IOException {
+        BufferedImage image = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0, 0, couleur);
         ByteArrayOutputStream sortie = new ByteArrayOutputStream();
-        ImageIO.write(new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB), "png", sortie);
+        ImageIO.write(image, "png", sortie);
         return sortie.toByteArray();
     }
 
@@ -71,7 +78,11 @@ class PhotoTest extends TestFonctionnelBase {
 
     /** Ajout par l'API ; renvoie l'URL de l'image ({@code Location}). */
     private String ajouter(Annonce annonce, String pseudo) throws Exception {
-        return mvc.perform(post(photos(annonce)).contentType(MediaType.IMAGE_PNG).content(png)
+        return ajouter(annonce, pseudo, png);
+    }
+
+    private String ajouter(Annonce annonce, String pseudo, byte[] image) throws Exception {
+        return mvc.perform(post(photos(annonce)).contentType(MediaType.IMAGE_PNG).content(image)
                         .header(HttpHeaders.AUTHORIZATION, bearer(pseudo)).accept(HAL))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
@@ -203,12 +214,26 @@ class PhotoTest extends TestFonctionnelBase {
     @Test
     void auDelaDuNombreMaximal_422() throws Exception {
         for (int i = 0; i < Annonce.MAX_PHOTOS; i++) {
-            ajouter(velo, "marie");
+            ajouter(velo, "marie", imagePng(i + 1));
         }
-        mvc.perform(post(photos(velo)).contentType(MediaType.IMAGE_PNG).content(png)
+        mvc.perform(post(photos(velo)).contentType(MediaType.IMAGE_PNG).content(imagePng(0x00FF00))
                         .header(HttpHeaders.AUTHORIZATION, bearer("marie")).accept(HAL))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.type", endsWith("/regle-metier")));
+    }
+
+    /** Même contenu (même SHA-256) : refusé, l'annonce garde une seule photo. */
+    @Test
+    void memeImageDeuxFois_409() throws Exception {
+        ajouter(velo, "marie");
+
+        mvc.perform(post(photos(velo)).contentType(MediaType.IMAGE_PNG).content(png)
+                        .header(HttpHeaders.AUTHORIZATION, bearer("marie")).accept(HAL))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.type", endsWith("/doublon")))
+                .andExpect(jsonPath("$.champ").value("photo"));
+        mvc.perform(get(photos(velo)).accept(HAL))
+                .andExpect(jsonPath("$._embedded.photos.length()").value(1));
     }
 
     @Test

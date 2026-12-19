@@ -86,6 +86,10 @@ public class Utilisateur extends EntiteBase {
     @Column(name = "version_compte", nullable = false)
     private int versionCompte;
 
+    /** Faux pour un compte suspendu par la modération : connexion et jetons refusés. */
+    @Column(nullable = false)
+    private boolean actif = true;
+
     @ElementCollection(fetch = FetchType.EAGER)
     @CollectionTable(name = "utilisateur_role", joinColumns = @JoinColumn(name = "utilisateur_id"))
     @Enumerated(EnumType.STRING)
@@ -110,6 +114,17 @@ public class Utilisateur extends EntiteBase {
     public void changerMotDePasse(String nouveauHash) {
         this.motDePasseHash = nouveauHash;
         this.versionCompte++;
+    }
+
+    /**
+     * Suspension par la modération : le compte ne peut plus se connecter, et les jetons
+     * déjà émis sont révoqués (comme après un changement de mot de passe).
+     */
+    public void suspendre() {
+        if (actif) {
+            this.actif = false;
+            this.versionCompte++;
+        }
     }
 
     public void modifierProfil(String nomAffichage, Zone zoneDefaut) {
@@ -161,6 +176,10 @@ public class Utilisateur extends EntiteBase {
 
     public int getVersionCompte() {
         return versionCompte;
+    }
+
+    public boolean isActif() {
+        return actif;
     }
 
     public Set<Role> getRoles() {

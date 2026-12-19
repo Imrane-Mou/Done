@@ -4,6 +4,7 @@ import fr.isima.web.dons.web.support.EmpreinteDeploiement;
 import fr.isima.web.dons.Csrf;
 import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.MotCle;
@@ -71,7 +72,7 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
         marie = utilisateur(1, "marie");
         paul = utilisateur(2, "paul");
         annonce = avecId(new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer", Etat.A_REPARER,
-                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), 42L);
+                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null)), 42L);
         annonce.ajouterMotCle(new MotCle("velo"));
         annonce.changerStatut(StatutAnnonce.PUBLIEE, Instant.parse("2026-11-20T09:12:00Z"));
         ReflectionTestUtils.setField(annonce, "version", 3L);

@@ -4,6 +4,7 @@ import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.depot.DepotLot;
 import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.Lot;
 import fr.isima.web.dons.domaine.ModeRemise;
@@ -81,7 +82,7 @@ class ServiceLotTest {
 
     private Annonce annonce(Utilisateur donneur, StatutAnnonce statut) {
         Annonce annonce = avecId(new Annonce(donneur, "Objet " + prochainId, "Description de l'objet",
-                Etat.BON_ETAT, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), prochainId++);
+                Etat.BON_ETAT, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null)), prochainId++);
         if (statut != StatutAnnonce.BROUILLON) {
             annonce.changerStatut(StatutAnnonce.PUBLIEE, MAINTENANT);
             annonce.changerStatut(statut, MAINTENANT);

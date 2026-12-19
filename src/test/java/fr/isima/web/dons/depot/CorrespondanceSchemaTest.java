@@ -2,6 +2,15 @@ package fr.isima.web.dons.depot;
 
 import fr.isima.web.dons.config.ConfigurationJpa;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Avis;
+import fr.isima.web.dons.domaine.BlocageId;
+import fr.isima.web.dons.domaine.BlocageUtilisateur;
+import fr.isima.web.dons.domaine.Categorie;
+import fr.isima.web.dons.domaine.FormatPhoto;
+import fr.isima.web.dons.domaine.MotifSignalement;
+import fr.isima.web.dons.domaine.Photo;
+import fr.isima.web.dons.domaine.Signalement;
+import fr.isima.web.dons.domaine.StatutSignalement;
 import fr.isima.web.dons.domaine.Conversation;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.Etat;
@@ -68,7 +77,7 @@ class CorrespondanceSchemaTest {
 
         Lot lot = em.persist(new Lot(marie, "Lot de sport", null));
         Annonce annonce = new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer",
-                Etat.A_REPARER, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE);
+                Etat.A_REPARER, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, em.find(Categorie.class, Categorie.ID_PAR_DEFAUT));
         annonce.ajouterMotCle(tandem);
         annonce.changerStatut(StatutAnnonce.PUBLIEE, Instant.parse("2026-11-20T09:12:00Z"));
         em.persist(annonce);
@@ -117,12 +126,74 @@ class CorrespondanceSchemaTest {
                 TypeNotification.NOUVEAU_MESSAGE);
     }
 
+    /** Entités et colonnes de la migration V6 : écriture, relecture, associations. */
+    @Test
+    void persistance_modeleV6_allerRetour() {
+        Utilisateur marie = em.persist(new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie"));
+        Utilisateur lucie = em.persist(new Utilisateur("lucie", "lucie@exemple.fr", "hash", "Lucie"));
+        Utilisateur paul = em.persist(new Utilisateur("paul", "paul@exemple.fr", "hash", "Paul"));
+        Categorie loisirs = em.getEntityManager()
+                .createQuery("select c from Categorie c where c.nom = 'Loisirs'", Categorie.class).getSingleResult();
+        Categorie velos = em.persist(new Categorie("Vélos", "Vélos de toutes tailles", loisirs));
+
+        Annonce annonce = new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer",
+                Etat.A_REPARER, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, velos);
+        annonce.changerStatut(StatutAnnonce.PUBLIEE, Instant.parse("2026-11-20T09:12:00Z"));
+        annonce.ajouterPhoto(FormatPhoto.PNG, 3, Photo.empreinteSha256(new byte[] {1, 2, 3}), Instant.now());
+        annonce.reserverPour(lucie, Instant.now());
+        annonce.changerStatut(StatutAnnonce.DONNEE, Instant.now());
+        em.persist(annonce);
+
+        Conversation conversation = em.persist(Conversation.surAnnonce(annonce, lucie));
+        Message message = em.persist(new Message(conversation, lucie, "Merci encore !"));
+        message.marquerLu(Instant.parse("2026-12-01T08:00:00Z"));
+        em.persist(Avis.surDon(annonce, lucie, 5, "Donneuse ponctuelle"));
+        em.persist(Signalement.surUtilisateur(paul, lucie, MotifSignalement.COMPORTEMENT_ABUSIF, null));
+        Signalement surAnnonce = em.persist(Signalement.surAnnonce(paul, annonce, MotifSignalement.AUTRE, "Doublon"));
+        surAnnonce.traiter(StatutSignalement.REJETE, marie, Instant.parse("2026-12-02T08:00:00Z"));
+        em.persist(new BlocageUtilisateur(marie, paul));
+        paul.suspendre();
+        em.flush();
+        em.clear();
+
+        Annonce relue = em.find(Annonce.class, annonce.getId());
+        assertThat(relue.getCategorie().getNom()).isEqualTo("Vélos");
+        assertThat(relue.getCategorie().getParent().getNom()).isEqualTo("Loisirs");
+        assertThat(relue.getPhotos()).extracting(Photo::getEmpreinteSha256)
+                .containsExactly("039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81");
+        assertThat(em.find(Categorie.class, loisirs.getId()).getSousCategories()).extracting(Categorie::getNom)
+                .contains("Vélos", "Sport et vélo");
+        assertThat(em.find(Message.class, message.getId()).getDateLecture())
+                .isEqualTo(Instant.parse("2026-12-01T08:00:00Z"));
+        assertThat(em.find(Utilisateur.class, paul.getId()).isActif()).isFalse();
+
+        Avis avis = em.getEntityManager().createQuery("select a from Avis a", Avis.class).getSingleResult();
+        assertThat(avis.getDestinataire().getPseudo()).isEqualTo("marie");
+        assertThat(avis.getAuteur().getPseudo()).isEqualTo("lucie");
+        assertThat(avis.getNote()).isEqualTo(5);
+        assertThat(avis.getDateCreation()).isNotNull();
+
+        List<Signalement> signalements = em.getEntityManager()
+                .createQuery("select s from Signalement s order by s.id", Signalement.class).getResultList();
+        assertThat(signalements).extracting(Signalement::getStatut)
+                .containsExactly(StatutSignalement.EN_ATTENTE, StatutSignalement.REJETE);
+        assertThat(signalements.get(0).getUtilisateurSignale().getPseudo()).isEqualTo("lucie");
+        assertThat(signalements.get(1).getAnnonce().getId()).isEqualTo(annonce.getId());
+        assertThat(signalements.get(1).getAdministrateurTraitant().getPseudo()).isEqualTo("marie");
+        assertThat(jdbc.queryForList("select en_attente from signalement order by id", Boolean.class))
+                .containsExactly(true, null);
+
+        BlocageUtilisateur blocage = em.find(BlocageUtilisateur.class, new BlocageId(marie.getId(), paul.getId()));
+        assertThat(blocage.getDateBlocage()).isNotNull();
+        assertThat(blocage.isNew()).isFalse();
+    }
+
     @Test
     void instants_stockesEnUtc_independammentDuFuseauDeLaJvm() {
         Utilisateur marie = em.persist(new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie"));
         Instant publication = Instant.parse("2026-07-14T10:00:00Z");
         Annonce annonce = new Annonce(marie, "Table basse", "Table basse en chêne massif",
-                Etat.BON_ETAT, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE);
+                Etat.BON_ETAT, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, em.find(Categorie.class, Categorie.ID_PAR_DEFAUT));
         annonce.changerStatut(StatutAnnonce.PUBLIEE, publication);
         em.persistAndFlush(annonce);
         em.clear();

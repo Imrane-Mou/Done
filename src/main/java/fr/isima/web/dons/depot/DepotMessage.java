@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 
@@ -28,11 +29,12 @@ public interface DepotMessage extends JpaRepository<Message, Long> {
     List<Object[]> compterNonLus(@Param("conversationIds") Collection<Long> conversationIds,
                                  @Param("lecteurId") Long lecteurId);
 
-    /** Marque lus les messages reçus (écrits par l'autre participant). */
+    /** Marque lus, à l'instant donné, les messages reçus (écrits par l'autre participant). */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("""
-            update Message m set m.lu = true, m.version = m.version + 1
+            update Message m set m.lu = true, m.dateLecture = :maintenant, m.version = m.version + 1
             where m.conversation.id = :conversationId and m.auteur.id <> :lecteurId and m.lu = false
             """)
-    int marquerLusPour(@Param("conversationId") Long conversationId, @Param("lecteurId") Long lecteurId);
+    int marquerLusPour(@Param("conversationId") Long conversationId, @Param("lecteurId") Long lecteurId,
+                       @Param("maintenant") Instant maintenant);
 }

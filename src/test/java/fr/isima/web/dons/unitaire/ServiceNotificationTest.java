@@ -4,6 +4,7 @@ import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.depot.DepotNotification;
 import fr.isima.web.dons.depot.DepotRechercheSauvegardee;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
@@ -75,7 +76,7 @@ class ServiceNotificationTest {
         marie = avecId(new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie"), 1L);
         lucie = avecId(new Utilisateur("lucie", "lucie@exemple.fr", "hash", "Lucie"), 2L);
         annonce = avecId(new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer", Etat.A_REPARER,
-                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), 42L);
+                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null)), 42L);
         annonce.changerStatut(StatutAnnonce.PUBLIEE, MAINTENANT);
         lenient().when(depotAnnonce.findById(42L)).thenReturn(Optional.of(annonce));
         lenient().when(depotAnnonce.exists(any(Specification.class))).thenReturn(true);

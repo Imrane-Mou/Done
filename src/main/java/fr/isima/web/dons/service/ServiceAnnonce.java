@@ -1,12 +1,14 @@
 package fr.isima.web.dons.service;
 
 import fr.isima.web.dons.depot.DepotAnnonce;
+import fr.isima.web.dons.depot.DepotCategorie;
 import fr.isima.web.dons.depot.DepotMotCle;
 import fr.isima.web.dons.depot.DepotPhoto;
 import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.depot.VersionPhoto;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.ContenuPhoto;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.FormatPhoto;
@@ -56,15 +58,18 @@ public class ServiceAnnonce {
     private final DepotMotCle depotMotCle;
     private final DepotUtilisateur depotUtilisateur;
     private final DepotPhoto depotPhoto;
+    private final DepotCategorie depotCategorie;
     private final ApplicationEventPublisher evenements;
     private final Clock horloge;
 
     public ServiceAnnonce(DepotAnnonce depot, DepotMotCle depotMotCle, DepotUtilisateur depotUtilisateur,
-                          DepotPhoto depotPhoto, ApplicationEventPublisher evenements, Clock horloge) {
+                          DepotPhoto depotPhoto, DepotCategorie depotCategorie,
+                          ApplicationEventPublisher evenements, Clock horloge) {
         this.depot = depot;
         this.depotMotCle = depotMotCle;
         this.depotUtilisateur = depotUtilisateur;
         this.depotPhoto = depotPhoto;
+        this.depotCategorie = depotCategorie;
         this.evenements = evenements;
         this.horloge = horloge;
     }
@@ -117,7 +122,8 @@ public class ServiceAnnonce {
         Utilisateur donneur = depotUtilisateur.findById(donneurId)
                 .orElseThrow(() -> RessourceIntrouvableException.de("Utilisateur", donneurId));
         Annonce annonce = new Annonce(donneur, donnees.titre(), donnees.description(), donnees.etat(),
-                new Zone(donnees.codePostal(), donnees.ville()), donnees.modeRemise());
+                new Zone(donnees.codePostal(), donnees.ville()), donnees.modeRemise(),
+                categorie(donnees.categorie() == null ? Categorie.ID_PAR_DEFAUT : donnees.categorie()));
         annonce.remplacerMotsCles(resoudreMotsCles(donnees.motsCles()));
         boolean publiee = annonce.changerStatut(donnees.statut() == null ? StatutAnnonce.BROUILLON : donnees.statut(),
                 Instant.now(horloge));
@@ -135,6 +141,9 @@ public class ServiceAnnonce {
         annonce.modifier(donnees.titre(), donnees.description(), donnees.etat(),
                 new Zone(donnees.codePostal(), donnees.ville()), donnees.modeRemise());
         annonce.remplacerMotsCles(resoudreMotsCles(donnees.motsCles()));
+        if (donnees.categorie() != null) {
+            annonce.classerDans(categorie(donnees.categorie()));
+        }
         if (donnees.statut() != null) {
             changerStatut(annonce, donnees.statut());
         }
@@ -158,6 +167,9 @@ public class ServiceAnnonce {
                 valeurOu(modifications.modeRemise(), annonce.getModeRemise()));
         if (modifications.motsCles() != null) {
             annonce.remplacerMotsCles(resoudreMotsCles(modifications.motsCles()));
+        }
+        if (modifications.categorie() != null) {
+            annonce.classerDans(categorie(modifications.categorie()));
         }
         if (modifications.reservePour() != null) {
             reserver(annonce, modifications);
@@ -238,6 +250,7 @@ public class ServiceAnnonce {
      *
      * @throws PhotoTropVolumineuseException au-delà de {@link Photo#TAILLE_MAX} octets
      * @throws PhotoInvalideException        si ce n'est pas une image JPEG, PNG ou WebP
+     * @throws DoublonException              si la même image (même SHA-256) figure déjà dans l'annonce
      */
     @Transactional
     public Photo ajouterPhoto(Long id, Long appelantId, VersionAttendue attendue, byte[] octets) {
@@ -246,7 +259,11 @@ public class ServiceAnnonce {
             throw new PhotoTropVolumineuseException();
         }
         FormatPhoto format = FormatPhoto.reconnaitre(octets).orElseThrow(PhotoInvalideException::new);
-        Photo photo = annonce.ajouterPhoto(format, octets.length, Instant.now(horloge));
+        String empreinte = Photo.empreinteSha256(octets);
+        if (annonce.contientPhoto(empreinte)) {
+            throw new DoublonException("photo", "Cette photo figure déjà dans l'annonce");
+        }
+        Photo photo = annonce.ajouterPhoto(format, octets.length, empreinte, Instant.now(horloge));
         // flush (et non saveAndFlush, dont le merge copierait la nouvelle photo) : la
         // photo est insérée par cascade et reçoit son identifiant, la version de
         // l'annonce est incrémentée.
@@ -295,6 +312,12 @@ public class ServiceAnnonce {
         evenements.publishEvent(new AnnoncePubliee(annonce.getId(), annonce.getDonneur().getId()));
     }
 
+    /** @throws RegleMetierException si aucune catégorie ne porte cet identifiant */
+    private Categorie categorie(Long id) {
+        return depotCategorie.findById(id)
+                .orElseThrow(() -> new RegleMetierException("Catégorie inconnue : " + id));
+    }
+
     /** Libellés normalisés ; les mots-clés inconnus sont créés. */
     private Set<MotCle> resoudreMotsCles(Collection<String> libelles) {
         if (libelles == null || libelles.isEmpty()) {
@@ -328,6 +351,7 @@ public class ServiceAnnonce {
      * {@code Hibernate.initialize} : les getters renvoient des vues non modifiables.
      */
     static Annonce initialiser(Annonce annonce) {
+        annonce.getCategorie().getNom();
         annonce.getMotsCles().size();
         annonce.getPhotos().size();
         if (annonce.getReservataire() != null) {

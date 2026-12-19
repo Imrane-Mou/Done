@@ -69,6 +69,16 @@ class JeuDeDonneesDevTest {
         assertThat(compter("select count(*) from annonce where zone_departement = '2A'")).isEqualTo(1);
     }
 
+    /** V902 classe chaque annonce de démonstration ; aucune ne reste dans « Divers ». */
+    @Test
+    void jeuDeDonnees_annoncesClasseesParCategorie() {
+        assertThat(compter("select count(*) from annonce where categorie_id = 1")).isZero();
+        assertThat(compter("""
+                select count(*) from annonce a join categorie c on c.id = a.categorie_id
+                where a.titre = 'Vélo de ville à réviser' and c.nom = 'Sport et vélo'
+                """)).isEqualTo(1);
+    }
+
     @Test
     void jeuDeDonnees_photos_uneParAnnonceSaufLaPoussette_octetsCompletsEtJpeg() {
         assertThat(compter("select count(*) from photo")).isEqualTo(27);

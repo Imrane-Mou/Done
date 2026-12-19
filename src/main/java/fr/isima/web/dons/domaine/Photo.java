@@ -7,7 +7,10 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.Table;
 import jakarta.validation.constraints.NotNull;
 
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.Objects;
 
 /**
@@ -38,14 +41,32 @@ public class Photo extends EntiteBase {
     @Column(name = "date_ajout", nullable = false, updatable = false)
     private Instant dateAjout;
 
+    /**
+     * SHA-256 du contenu, en hexadécimal : la même image ne figure pas deux fois dans une
+     * annonce. Inconnue ({@code null}) pour les photos enregistrées avant la migration V6.
+     */
+    @Column(name = "empreinte_sha256", length = 64, updatable = false)
+    private String empreinteSha256;
+
     /** Réservé à JPA. */
     protected Photo() {
     }
 
-    Photo(FormatPhoto format, int taille, Instant dateAjout) {
+    Photo(FormatPhoto format, int taille, String empreinteSha256, Instant dateAjout) {
         this.format = Objects.requireNonNull(format, "format");
         this.taille = taille;
+        this.empreinteSha256 = Objects.requireNonNull(empreinteSha256, "empreinteSha256");
         this.dateAjout = Objects.requireNonNull(dateAjout, "dateAjout");
+    }
+
+    /** SHA-256 des octets, en hexadécimal minuscule (64 caractères). */
+    public static String empreinteSha256(byte[] octets) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(octets));
+        } catch (NoSuchAlgorithmException e) {
+            // Algorithme exigé de toute machine virtuelle Java : ne peut pas manquer.
+            throw new IllegalStateException(e);
+        }
     }
 
     public FormatPhoto getFormat() {
@@ -59,5 +80,9 @@ public class Photo extends EntiteBase {
 
     public Instant getDateAjout() {
         return dateAjout;
+    }
+
+    public String getEmpreinteSha256() {
+        return empreinteSha256;
     }
 }

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.RegleMetierException;
@@ -29,7 +30,7 @@ class ReservationAnnonceTest {
         marie = new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie");
         paul = new Utilisateur("paul", "paul@exemple.fr", "hash", "Paul");
         annonce = new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer", Etat.A_REPARER,
-                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE);
+                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null));
         annonce.changerStatut(StatutAnnonce.PUBLIEE, T0);
     }
 
@@ -50,7 +51,7 @@ class ReservationAnnonceTest {
     @Test
     void reserverPour_brouillon_transitionInterdite() {
         Annonce brouillon = new Annonce(marie, "Table basse", "Plateau en chêne massif", Etat.BON_ETAT,
-                new Zone("63000", "Clermont-Ferrand"), ModeRemise.ENVOI);
+                new Zone("63000", "Clermont-Ferrand"), ModeRemise.ENVOI, new Categorie("Divers", null, null));
 
         assertThatThrownBy(() -> brouillon.reserverPour(paul, T0)).isInstanceOf(TransitionInterditeException.class);
         assertThat(brouillon.getReservataire()).isNull();

@@ -16,6 +16,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -41,16 +43,18 @@ public class ServiceMessagerie {
     private final ServiceAnnonce serviceAnnonce;
     private final ServiceLot serviceLot;
     private final ApplicationEventPublisher evenements;
+    private final Clock horloge;
 
     public ServiceMessagerie(DepotConversation depot, DepotMessage depotMessage, DepotUtilisateur depotUtilisateur,
                              ServiceAnnonce serviceAnnonce, ServiceLot serviceLot,
-                             ApplicationEventPublisher evenements) {
+                             ApplicationEventPublisher evenements, Clock horloge) {
         this.depot = depot;
         this.depotMessage = depotMessage;
         this.depotUtilisateur = depotUtilisateur;
         this.serviceAnnonce = serviceAnnonce;
         this.serviceLot = serviceLot;
         this.evenements = evenements;
+        this.horloge = horloge;
     }
 
     // ------------------------------------------------------------------ lecture
@@ -137,7 +141,7 @@ public class ServiceMessagerie {
     @Transactional
     public Message envoyer(Long conversationId, Long appelantId, String contenu) {
         Conversation conversation = consulter(conversationId, appelantId);
-        depotMessage.marquerLusPour(conversationId, appelantId);
+        depotMessage.marquerLusPour(conversationId, appelantId, Instant.now(horloge));
         Utilisateur auteur = depotUtilisateur.getReferenceById(appelantId);
         Message message = depotMessage.saveAndFlush(new Message(conversation, auteur, contenu));
         Conversation gere = depot.findById(conversationId).orElseThrow();
@@ -156,7 +160,7 @@ public class ServiceMessagerie {
     public void marquerLus(Long conversationId, Long appelantId, VersionAttendue attendue) {
         Conversation conversation = consulter(conversationId, appelantId);
         attendue.verifier(conversation.getVersion());
-        depotMessage.marquerLusPour(conversationId, appelantId);
+        depotMessage.marquerLusPour(conversationId, appelantId, Instant.now(horloge));
     }
 
     private static Conversation charger(Conversation conversation) {

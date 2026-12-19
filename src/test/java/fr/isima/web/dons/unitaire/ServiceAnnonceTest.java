@@ -1,10 +1,12 @@
 package fr.isima.web.dons.unitaire;
 
 import fr.isima.web.dons.depot.DepotAnnonce;
+import fr.isima.web.dons.depot.DepotCategorie;
 import fr.isima.web.dons.depot.DepotMotCle;
 import fr.isima.web.dons.depot.DepotPhoto;
 import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.ContenuPhoto;
 import fr.isima.web.dons.domaine.FormatPhoto;
 import fr.isima.web.dons.domaine.Etat;
@@ -64,6 +66,8 @@ class ServiceAnnonceTest {
     @Mock
     private DepotPhoto depotPhoto;
     @Mock
+    private DepotCategorie depotCategorie;
+    @Mock
     private ApplicationEventPublisher evenements;
 
     private ServiceAnnonce service;
@@ -72,13 +76,16 @@ class ServiceAnnonceTest {
 
     @BeforeEach
     void preparer() {
-        service = new ServiceAnnonce(depot, depotMotCle, depotUtilisateur, depotPhoto, evenements, Clock.fixed(MAINTENANT, ZoneOffset.UTC));
+        service = new ServiceAnnonce(depot, depotMotCle, depotUtilisateur, depotPhoto, depotCategorie, evenements,
+                Clock.fixed(MAINTENANT, ZoneOffset.UTC));
         marie = avecId(new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie"), 1L);
         paul = avecId(new Utilisateur("paul", "paul@exemple.fr", "hash", "Paul"), 2L);
         lenient().when(depot.saveAndFlush(any())).thenAnswer(i -> i.getArgument(0));
         lenient().when(depotMotCle.save(any())).thenAnswer(i -> i.getArgument(0));
         lenient().when(depotMotCle.findByLibelleIn(anyCollection())).thenReturn(List.of());
         lenient().when(depotUtilisateur.findById(1L)).thenReturn(Optional.of(marie));
+        lenient().when(depotCategorie.findById(Categorie.ID_PAR_DEFAUT))
+                .thenReturn(Optional.of(avecId(new Categorie("Divers", null, null), Categorie.ID_PAR_DEFAUT)));
     }
 
     private static <T> T avecId(T entite, Long id) {
@@ -93,7 +100,7 @@ class ServiceAnnonceTest {
 
     private Annonce annonceDeMarie(StatutAnnonce statut) {
         Annonce annonce = avecId(new Annonce(marie, "Table basse", "Table basse en chêne massif",
-                Etat.BON_ETAT, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), ID_ANNONCE);
+                Etat.BON_ETAT, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null)), ID_ANNONCE);
         ReflectionTestUtils.setField(annonce, "version", 3L);
         if (statut != StatutAnnonce.BROUILLON) {
             annonce.changerStatut(StatutAnnonce.PUBLIEE, MAINTENANT.minusSeconds(3600));
@@ -296,7 +303,21 @@ class ServiceAnnonceTest {
     // ------------------------------------------------------------------ photos
 
     /** Plus petit contenu portant la signature JPEG. */
-    private static final byte[] JPEG = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 0, 0x10};
+    private static final byte[] JPEG = imageJpeg(0);
+
+    /** Vraie image JPEG de 2 × 2 pixels ; deux couleurs donnent deux contenus distincts. */
+    static byte[] imageJpeg(int couleur) {
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(2, 2,
+                java.awt.image.BufferedImage.TYPE_INT_RGB);
+        image.setRGB(0, 0, couleur);
+        java.io.ByteArrayOutputStream sortie = new java.io.ByteArrayOutputStream();
+        try {
+            javax.imageio.ImageIO.write(image, "jpg", sortie);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return sortie.toByteArray();
+    }
 
     /** Annonce de marie dont le {@code flush} attribue un identifiant aux nouvelles photos, comme la base. */
     private Annonce annonceDeMarieAvecPhotos() {
@@ -364,7 +385,7 @@ class ServiceAnnonceTest {
     void ajouterPhoto_auDelaDuMaximum_regleMetier() {
         annonceDeMarieAvecPhotos();
         for (int i = 0; i < Annonce.MAX_PHOTOS; i++) {
-            service.ajouterPhoto(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, JPEG);
+            service.ajouterPhoto(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, imageJpeg(0x111111 * (i + 1)));
         }
 
         assertThatThrownBy(() -> service.ajouterPhoto(ID_ANNONCE, marie.getId(), VersionAttendue.QUELCONQUE, JPEG))
@@ -375,7 +396,7 @@ class ServiceAnnonceTest {
     @Test
     void retirerPhoto_inconnue_idempotent() {
         Annonce annonce = annonceDeMarie(StatutAnnonce.PUBLIEE);
-        Photo photo = avecId(annonce.ajouterPhoto(FormatPhoto.PNG, 10, MAINTENANT), 7L);
+        Photo photo = avecId(annonce.ajouterPhoto(FormatPhoto.PNG, 10, "e".repeat(64), MAINTENANT), 7L);
 
         service.retirerPhoto(ID_ANNONCE, marie.getId(), 999L);
         assertThat(annonce.getPhotos()).containsExactly(photo);
