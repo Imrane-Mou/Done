@@ -15,6 +15,7 @@ import fr.isima.web.dons.service.evenement.AnnonceReservee;
 import fr.isima.web.dons.service.evenement.MessageEnvoye;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Async;
@@ -23,6 +24,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -99,6 +101,11 @@ public class ServiceNotification {
     public void surMessageEnvoye(MessageEnvoye evenement) {
         try {
             notifierMessage(evenement.conversationId(), evenement.destinataireId());
+        } catch (DataIntegrityViolationException e) {
+            // Deux messages au même instant : l'autre envoi a créé la notification non lue,
+            // la base refuse la seconde (unicité V7). Rien à signaler : annulation silencieuse.
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            JOURNAL.debug("Notification du message {} déjà présente (envoi simultané)", evenement.messageId());
         } catch (RuntimeException e) {
             JOURNAL.error("Échec de la notification du message {}", evenement.messageId(), e);
         }

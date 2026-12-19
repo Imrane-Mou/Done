@@ -29,6 +29,8 @@ import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Contenu du courriel envoyé pour chaque type de notification. */
 @ExtendWith(MockitoExtension.class)
@@ -137,6 +139,35 @@ class ExpediteurEmailTest {
 
         expediteur.expedier(nouvelleAnnonce());
 
+        verifyNoInteractions(courrier);
+    }
+
+    /** Dans une transaction, le courriel part après la validation, jamais avant. */
+    @Test
+    void dansUneTransaction_envoiApresValidation() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            expediteur.expedier(Notification.annonceReservee(lucie, annonce));
+            verifyNoInteractions(courrier);
+
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        assertThat(courrierEnvoye().getTo()).containsExactly("lucie@exemple.fr");
+    }
+
+    /** Transaction annulée (doublon refusé, échec d'une notification suivante) : aucun courriel. */
+    @Test
+    void transactionAnnulee_aucunCourriel() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            expediteur.expedier(Notification.annonceReservee(lucie, annonce));
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
         verifyNoInteractions(courrier);
     }
 }

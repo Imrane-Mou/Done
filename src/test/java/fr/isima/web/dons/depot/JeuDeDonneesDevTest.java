@@ -69,6 +69,19 @@ class JeuDeDonneesDevTest {
         assertThat(compter("select count(*) from annonce where zone_departement = '2A'")).isEqualTo(1);
     }
 
+    /** V903 : le jeu de démonstration respecte les invariants que le code garantit depuis V7. */
+    @Test
+    void jeuDeDonnees_repriseV7() {
+        assertThat(compter("select count(*) from annonce where statut = 'DONNEE' and date_don is null")).isZero();
+        assertThat(compter("select count(*) from annonce where statut = 'DONNEE'")).isEqualTo(1);
+        assertThat(compter("""
+                select count(*) from notification
+                where type = 'NOUVEAU_MESSAGE' and lue = false and conversation_non_lue_id is null
+                """)).isZero();
+        assertThat(compter("select count(*) from notification where conversation_non_lue_id is not null"))
+                .isEqualTo(1);
+    }
+
     /** V902 classe chaque annonce de démonstration ; aucune ne reste dans « Divers ». */
     @Test
     void jeuDeDonnees_annoncesClasseesParCategorie() {

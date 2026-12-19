@@ -13,7 +13,7 @@ import org.springframework.beans.PropertyAccessException;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.core.convert.ConversionFailedException;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -166,8 +166,13 @@ public class GestionnaireErreurs extends ResponseEntityExceptionHandler {
                 e.getMessage(), Map.of("depuis", e.getDepuis(), "vers", e.getVers()), requete, reponse);
     }
 
-    @ExceptionHandler(OptimisticLockingFailureException.class)
-    public ResponseEntity<Object> conflitConcurrent(OptimisticLockingFailureException e, HttpServletRequest requete,
+    /**
+     * Verrou optimiste (version changée entre lecture et écriture), mais aussi verrou
+     * pessimiste non obtenu à temps ou interblocage ({@code SELECT … FOR UPDATE} des
+     * catégories) : un conflit passager entre requêtes simultanées, pas une erreur serveur.
+     */
+    @ExceptionHandler(ConcurrencyFailureException.class)
+    public ResponseEntity<Object> conflitConcurrent(ConcurrencyFailureException e, HttpServletRequest requete,
                                                     HttpServletResponse reponse) throws IOException {
         return repondre(HttpStatus.CONFLICT, "conflit-concurrent", "Modification concurrente",
                 "La ressource a été modifiée par une autre requête au même moment : relisez-la puis réessayez.",

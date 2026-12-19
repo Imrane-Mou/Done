@@ -21,6 +21,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
@@ -107,6 +108,16 @@ class GestionnaireErreursTest extends TrancheWebBase {
     void verrouillageOptimiste_409ConflitConcurrent() throws Exception {
         when(service.remplacer(eq(42L), anyLong(), any(), any()))
                 .thenThrow(new ObjectOptimisticLockingFailureException(Object.class, 42L));
+        probleme(mvc.perform(put("/annonces/42").with(user(principal(utilisateur(1, "marie"))))
+                .header(HttpHeaders.IF_MATCH, "*").contentType(MediaType.APPLICATION_JSON).content(CORPS)),
+                409, "conflit-concurrent");
+    }
+
+    /** Verrou pessimiste non obtenu à temps (ou interblocage) : conflit passager, pas une erreur 500. */
+    @Test
+    void verrouPessimisteIndisponible_409ConflitConcurrent() throws Exception {
+        when(service.remplacer(eq(42L), anyLong(), any(), any()))
+                .thenThrow(new CannotAcquireLockException("Timeout trying to lock table"));
         probleme(mvc.perform(put("/annonces/42").with(user(principal(utilisateur(1, "marie"))))
                 .header(HttpHeaders.IF_MATCH, "*").contentType(MediaType.APPLICATION_JSON).content(CORPS)),
                 409, "conflit-concurrent");

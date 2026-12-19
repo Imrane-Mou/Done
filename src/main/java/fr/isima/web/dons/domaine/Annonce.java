@@ -66,6 +66,13 @@ public class Annonce extends EntiteBase {
     @Column(name = "date_publication")
     private Instant datePublication;
 
+    /**
+     * Positionnée au passage à {@link StatutAnnonce#DONNEE} et conservée si l'annonce est
+     * retirée ensuite : preuve durable que le don a eu lieu, condition d'un {@link Avis}.
+     */
+    @Column(name = "date_don")
+    private Instant dateDon;
+
     @CreatedDate
     @Column(name = "date_creation", nullable = false, updatable = false)
     private Instant dateCreation;
@@ -188,6 +195,9 @@ public class Annonce extends EntiteBase {
         if (cible == StatutAnnonce.PUBLIEE) {
             reservataire = null;
         }
+        if (cible == StatutAnnonce.DONNEE) {
+            dateDon = maintenant;
+        }
         statut = cible;
         return premierePublication;
     }
@@ -295,6 +305,11 @@ public class Annonce extends EntiteBase {
 
     public Instant getDatePublication() {
         return datePublication;
+    }
+
+    /** Date du don, {@code null} si l'annonce n'a jamais été donnée. */
+    public Instant getDateDon() {
+        return dateDon;
     }
 
     public Instant getDateCreation() {

@@ -86,6 +86,28 @@ class AvisTest {
         assertThatThrownBy(() -> Avis.surDon(velo, marie, 3, null)).isInstanceOf(RegleMetierException.class);
     }
 
+    /** Le donneur ne ferme pas l'évaluation en retirant l'annonce après le don : la date du don reste. */
+    @Test
+    void retireeApresLeDon_resteEvaluable() {
+        donnerALucie();
+        velo.changerStatut(StatutAnnonce.RETIREE, MAINTENANT.plusSeconds(60));
+
+        assertThat(velo.getDateDon()).isEqualTo(MAINTENANT);
+        assertThat(Avis.estEvaluable(velo)).isTrue();
+        assertThat(Avis.surDon(velo, lucie, 2, "Annonce retirée juste après").getDestinataire()).isEqualTo(marie);
+    }
+
+    /** Une réservation annulée par retrait n'est pas un don, même si le bénéficiaire reste connu. */
+    @Test
+    void reserveePuisRetiree_nonEvaluable() {
+        velo.reserverPour(lucie, MAINTENANT);
+        velo.changerStatut(StatutAnnonce.RETIREE, MAINTENANT);
+
+        assertThat(velo.getDateDon()).isNull();
+        assertThat(Avis.estEvaluable(velo)).isFalse();
+        assertThatThrownBy(() -> Avis.surDon(velo, lucie, 4, null)).isInstanceOf(RegleMetierException.class);
+    }
+
     @Test
     void tiers_refuse() {
         donnerALucie();

@@ -46,10 +46,10 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Le schéma provient exclusivement de Flyway ({@code ddl-auto: none}) : ce test
- * démarre Hibernate en mode {@code validate} sur la base migrée, ce qui échoue
- * si une entité ne correspond pas aux tables de {@code V1__schema.sql}, puis
- * vérifie l'aller-retour de chaque entité.
+ * Le schéma provient exclusivement de Flyway ; Hibernate le valide au démarrage
+ * ({@code ddl-auto: validate}, aussi exigé ici explicitement), ce qui échoue si une
+ * entité ne correspond pas aux tables des migrations. Le test vérifie ensuite
+ * l'aller-retour de chaque entité.
  */
 @DataJpaTest(properties = "spring.jpa.hibernate.ddl-auto=validate")
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -124,6 +124,16 @@ class CorrespondanceSchemaTest {
                 .getResultList();
         assertThat(types).containsExactly(TypeNotification.NOUVELLE_ANNONCE_RECHERCHE,
                 TypeNotification.NOUVEAU_MESSAGE);
+        // V7 : clé d'unicité des notifications de message non lues, effacée à la lecture.
+        assertThat(jdbc.queryForObject("select conversation_non_lue_id from notification where type = 'NOUVEAU_MESSAGE'",
+                Long.class)).isEqualTo(conversation.getId());
+        Notification message = em.getEntityManager().createQuery(
+                "select n from Notification n where n.type = :type", Notification.class)
+                .setParameter("type", TypeNotification.NOUVEAU_MESSAGE).getSingleResult();
+        message.marquerLue();
+        em.flush();
+        assertThat(jdbc.queryForObject("select conversation_non_lue_id from notification where type = 'NOUVEAU_MESSAGE'",
+                Long.class)).isNull();
     }
 
     /** Entités et colonnes de la migration V6 : écriture, relecture, associations. */
@@ -157,6 +167,7 @@ class CorrespondanceSchemaTest {
         em.clear();
 
         Annonce relue = em.find(Annonce.class, annonce.getId());
+        assertThat(relue.getDateDon()).as("V7 : date du don").isNotNull();
         assertThat(relue.getCategorie().getNom()).isEqualTo("Vélos");
         assertThat(relue.getCategorie().getParent().getNom()).isEqualTo("Loisirs");
         assertThat(relue.getPhotos()).extracting(Photo::getEmpreinteSha256)

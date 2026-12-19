@@ -7,10 +7,18 @@ import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /**
  * Expéditeur par courriel : envoie au destinataire un message en texte brut qui
  * renvoie, par un lien absolu, vers la ressource concernée (annonce ou conversation).
+ * <p>
+ * Le message est composé tout de suite (les associations de la notification sont
+ * encore chargeables), mais envoyé seulement <b>après validation</b> de la transaction
+ * en cours : une notification finalement annulée (doublon refusé par la base, échec
+ * d'une notification suivante du même traitement) ne part jamais par courriel, et le
+ * rattrapage qui la recrée n'en envoie donc pas un second.
  */
 public class ExpediteurEmail implements ExpediteurNotification {
 
@@ -65,13 +73,27 @@ public class ExpediteurEmail implements ExpediteurNotification {
                         + notification.getConversation().getId() + "\n");
             }
         }
+        Long id = notification.getId();
+        String pseudo = destinataire.getPseudo();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    envoyer(message, id, pseudo);
+                }
+            });
+        } else {
+            envoyer(message, id, pseudo);
+        }
+    }
+
+    private void envoyer(SimpleMailMessage message, Long notificationId, String pseudo) {
         try {
             courrier.send(message);
         } catch (MailException e) {
-            // La notification est déjà enregistrée et reste consultable sur /moi/notifications :
-            // une panne du serveur de courrier ne doit pas annuler la transaction appelante.
-            JOURNAL.error("Échec de l'envoi du courriel de la notification {} à {}", notification.getId(),
-                    destinataire.getPseudo(), e);
+            // La notification est enregistrée et reste consultable sur /moi/notifications :
+            // une panne du serveur de courrier n'a pas d'autre conséquence.
+            JOURNAL.error("Échec de l'envoi du courriel de la notification {} à {}", notificationId, pseudo, e);
         }
     }
 }

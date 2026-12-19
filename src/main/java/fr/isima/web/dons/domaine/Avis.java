@@ -20,8 +20,9 @@ import java.util.Objects;
  * Avis d'une partie d'un don sur l'autre : le donneur évalue le bénéficiaire, le
  * bénéficiaire évalue le donneur.
  * <p>
- * Un don n'est évaluable que s'il a <b>réellement eu lieu</b> : l'annonce est
- * {@link StatutAnnonce#DONNEE} et porte un bénéficiaire désigné à la réservation
+ * Un don n'est évaluable que s'il a <b>réellement eu lieu</b> : l'annonce est passée
+ * au statut {@link StatutAnnonce#DONNEE} (sa date de don est posée, et le reste si le
+ * donneur la retire ensuite) et porte un bénéficiaire désigné à la réservation
  * ({@code reservataire}). Une annonce donnée sans bénéficiaire désigné (par exemple
  * au sein d'un lot) ne l'est pas : rien n'y désigne l'autre partie.
  * <p>
@@ -94,9 +95,12 @@ public class Avis extends EntiteBase {
         return avis;
     }
 
-    /** Don effectué, dont le bénéficiaire est connu. */
+    /**
+     * Don effectué, dont le bénéficiaire est connu. Retirer l'annonce après le don ne
+     * ferme pas l'évaluation : sinon le donneur pourrait empêcher tout avis sur lui.
+     */
     public static boolean estEvaluable(Annonce annonce) {
-        return annonce.getStatut() == StatutAnnonce.DONNEE && annonce.getReservataire() != null;
+        return annonce.getDateDon() != null && annonce.getReservataire() != null;
     }
 
     /**
