@@ -1,7 +1,9 @@
 package fr.isima.web.dons.web.annonce;
 
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Avis;
 import fr.isima.web.dons.securite.Appelant;
+import fr.isima.web.dons.web.avis.ControleurAvis;
 import fr.isima.web.dons.web.categorie.ControleurCategorie;
 import fr.isima.web.dons.web.lot.ControleurLot;
 import fr.isima.web.dons.web.messagerie.ControleurConversation;
@@ -73,6 +75,12 @@ public class AssembleurAnnonce implements RepresentationModelAssembler<Annonce, 
                         .withRel("signalements")
                         .andAffordance(afford(methodOn(ControleurSignalement.class).signalerAnnonce(id, null, null))));
             }
+        }
+        if (Avis.estEvaluable(annonce)) {
+            // Avis du don (publics) ; ses deux parties peuvent y déposer le leur.
+            Link avis = linkTo(methodOn(ControleurAvis.class).avisDuDon(id, null, null)).withRel("avis");
+            modele.add(Avis.autrePartie(annonce, appelantId) == null ? avis
+                    : avis.andAffordance(afford(methodOn(ControleurAvis.class).evaluer(id, null, null))));
         }
         if (annonce.getLot() != null) {
             modele.add(linkTo(methodOn(ControleurLot.class).detailHal(annonce.getLot().getId(), null, null)).withRel("lot"));

@@ -3,6 +3,7 @@ package fr.isima.web.dons.web.annonce;
 import fr.isima.web.dons.config.ConfigurationCache;
 import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Avis;
 import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.Etat;
@@ -12,6 +13,7 @@ import fr.isima.web.dons.domaine.Zone;
 import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.ServiceAnnonce;
+import fr.isima.web.dons.service.ServiceAvis;
 import fr.isima.web.dons.service.ServiceCategorie;
 import fr.isima.web.dons.service.ServiceFavori;
 import fr.isima.web.dons.service.ServiceUtilisateur;
@@ -92,15 +94,17 @@ public class ControleurAnnonce {
     private final ServiceUtilisateur serviceUtilisateur;
     private final ServiceFavori serviceFavori;
     private final ServiceCategorie serviceCategorie;
+    private final ServiceAvis serviceAvis;
     private final AssembleurAnnonce assembleur;
 
     public ControleurAnnonce(ServiceAnnonce service, ServiceUtilisateur serviceUtilisateur,
                              ServiceFavori serviceFavori, ServiceCategorie serviceCategorie,
-                             AssembleurAnnonce assembleur) {
+                             ServiceAvis serviceAvis, AssembleurAnnonce assembleur) {
         this.service = service;
         this.serviceUtilisateur = serviceUtilisateur;
         this.serviceFavori = serviceFavori;
         this.serviceCategorie = serviceCategorie;
+        this.serviceAvis = serviceAvis;
         this.assembleur = assembleur;
     }
 
@@ -288,12 +292,14 @@ public class ControleurAnnonce {
         CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
         VersionAnnonce version = service.versionConsultable(id, appelant);
         boolean enFavori = serviceFavori.estEnFavori(appelant, id);
-        if (Conditionnel.nonModifie(requete, etag(version, MediaType.TEXT_HTML, appelant, enFavori),
+        // Après son avis, une partie du don ne voit plus le formulaire d'évaluation.
+        boolean aEvalue = serviceAvis.aEvalue(id, appelant);
+        if (Conditionnel.nonModifie(requete, etag(version, MediaType.TEXT_HTML, appelant, enFavori, aEvalue),
                 version.dateModification(), cache)) {
             return null;
         }
         Annonce annonce = service.consulter(id, appelant);
-        String etag = etag(annonce, MediaType.TEXT_HTML, appelant, enFavori);
+        String etag = etag(annonce, MediaType.TEXT_HTML, appelant, enFavori, aEvalue);
         Conditionnel.actualiser(requete, etag, annonce.getDateModification());
         Conditionnel.cache(requete, cache);
         boolean estDonneur = annonce.estDonneePar(appelant);
@@ -303,6 +309,8 @@ public class ControleurAnnonce {
                 .addAttribute("etag", etag)
                 .addAttribute("categorie", annonce.getCategorie().getNom())
                 .addAttribute("transitions", estDonneur ? transitionsProposees(annonce.getStatut()) : List.of())
+                .addAttribute("peutEvaluer", !aEvalue && Avis.estEvaluable(annonce)
+                        && Avis.autrePartie(annonce, appelant) != null)
                 .addAttribute("maxPhotos", Annonce.MAX_PHOTOS);
         return "annonce/detail";
     }
@@ -426,20 +434,34 @@ public class ControleurAnnonce {
      */
     static String etag(Long id, long version, long categorieVersion, Long donneurId, MediaType media,
                        Long appelantId, boolean enFavori) {
+        return etag(id, version, categorieVersion, donneurId, media, appelantId, enFavori, false);
+    }
+
+    /** @param aEvalue l'appelant a déjà évalué ce don : la page HTML ne lui propose plus le formulaire d'avis */
+    static String etag(Long id, long version, long categorieVersion, Long donneurId, MediaType media,
+                       Long appelantId, boolean enFavori, boolean aEvalue) {
         String perspective = appelantId == null ? ""
-                : (appelantId.equals(donneurId) ? "-p" : "-u" + appelantId) + (enFavori ? "f" : "");
+                : (appelantId.equals(donneurId) ? "-p" : "-u" + appelantId) + (enFavori ? "f" : "") + (aEvalue ? "e" : "");
         return Conditionnel.etagRessource(TYPE, id, version,
                 Conditionnel.variante(media) + "-c" + categorieVersion + perspective);
     }
 
     static String etag(VersionAnnonce version, MediaType media, Long appelantId, boolean enFavori) {
+        return etag(version, media, appelantId, enFavori, false);
+    }
+
+    static String etag(VersionAnnonce version, MediaType media, Long appelantId, boolean enFavori, boolean aEvalue) {
         return etag(version.id(), version.version(), version.categorieVersion(), version.donneurId(), media,
-                appelantId, enFavori);
+                appelantId, enFavori, aEvalue);
     }
 
     static String etag(Annonce annonce, MediaType media, Long appelantId, boolean enFavori) {
+        return etag(annonce, media, appelantId, enFavori, false);
+    }
+
+    static String etag(Annonce annonce, MediaType media, Long appelantId, boolean enFavori, boolean aEvalue) {
         return etag(annonce.getId(), annonce.getVersion(), annonce.getCategorie().getVersion(),
-                annonce.getDonneur().getId(), media, appelantId, enFavori);
+                annonce.getDonneur().getId(), media, appelantId, enFavori, aEvalue);
     }
 
     /**

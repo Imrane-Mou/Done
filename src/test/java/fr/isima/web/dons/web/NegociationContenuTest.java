@@ -51,6 +51,8 @@ class NegociationContenuTest extends TrancheWebBase {
     private ServiceFavori serviceFavori;
     @MockitoBean
     private ServiceUtilisateur serviceUtilisateur;
+    @MockitoBean
+    private fr.isima.web.dons.service.ServiceAvis serviceAvis;
 
     @BeforeEach
     void preparer() {

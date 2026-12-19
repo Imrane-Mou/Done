@@ -1,6 +1,8 @@
 package fr.isima.web.dons.web.utilisateur;
 
+import fr.isima.web.dons.depot.BilanAvis;
 import fr.isima.web.dons.domaine.Utilisateur;
+import fr.isima.web.dons.web.avis.ControleurAvis;
 import org.springframework.hateoas.EntityModel;
 import org.springframework.hateoas.server.RepresentationModelAssembler;
 import org.springframework.stereotype.Component;
@@ -14,7 +16,17 @@ public class AssembleurUtilisateur implements RepresentationModelAssembler<Utili
 
     @Override
     public EntityModel<UtilisateurDto> toModel(Utilisateur utilisateur) {
-        return EntityModel.of(UtilisateurDto.publicDe(utilisateur),
-                linkTo(methodOn(ControleurUtilisateur.class).detailHal(utilisateur.getPseudo(), null)).withSelfRel());
+        return modele(UtilisateurDto.publicDe(utilisateur));
+    }
+
+    /** Profil public avec le bilan des avis reçus. */
+    public EntityModel<UtilisateurDto> toModel(Utilisateur utilisateur, BilanAvis bilan) {
+        return modele(UtilisateurDto.publicDe(utilisateur, bilan));
+    }
+
+    private static EntityModel<UtilisateurDto> modele(UtilisateurDto profil) {
+        return EntityModel.of(profil,
+                linkTo(methodOn(ControleurUtilisateur.class).detailHal(profil.pseudo(), null)).withSelfRel(),
+                ControleurAvis.lienAvisRecus(profil.pseudo()));
     }
 }

@@ -66,6 +66,8 @@ class GestionnaireErreursTest extends TrancheWebBase {
     private ServiceFavori serviceFavori;
     @MockitoBean
     private ServiceUtilisateur serviceUtilisateur;
+    @MockitoBean
+    private fr.isima.web.dons.service.ServiceAvis serviceAvis;
 
     private static ResultActions probleme(ResultActions resultat, int statut, String code) throws Exception {
         return resultat.andExpect(status().is(statut))

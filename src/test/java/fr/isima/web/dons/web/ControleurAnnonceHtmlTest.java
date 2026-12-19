@@ -65,6 +65,8 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
 
     @MockitoBean
     private ServiceUtilisateur serviceUtilisateur;
+    @MockitoBean
+    private fr.isima.web.dons.service.ServiceAvis serviceAvis;
 
     private Utilisateur marie;
     private Utilisateur paul;

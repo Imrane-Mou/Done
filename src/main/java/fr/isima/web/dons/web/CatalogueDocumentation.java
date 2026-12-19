@@ -97,6 +97,12 @@ public final class CatalogueDocumentation {
                 + "(administrateurs, conditionnel) : décision définitive ; retenu, il retire l'annonce ou suspend "
                 + "le compte signalé.");
         relation("auteur", "Auteur", "GET", "Membre à l'origine de la ressource.");
+        relation("destinataire", "Destinataire", "GET", "Membre visé par la ressource (membre évalué par un avis).");
+        relation("avis", "Avis", "GET, POST",
+                "Sur une annonce donnée : avis du don (deux au plus) ; POST {\"note\": 1 à 5, \"commentaire\"} "
+                + "évalue l'autre partie (donneur ou bénéficiaire seulement, une fois chacun : 201, 409 au second "
+                + "avis, 422 si le don n'a pas eu lieu). Sur un profil : avis reçus par le membre, les plus récents "
+                + "d'abord. Un avis est public et définitif.");
 
         erreur("introuvable", "Ressource introuvable", "404",
                 "La ressource n'existe pas, ou n'est pas visible pour vous (brouillon, recherche ou "

@@ -391,6 +391,11 @@ form.favori { margin-block: var(--espace); }
 .fil-messages .de-moi a { color: #111111; }
 .contenu-message { white-space: pre-line; margin: .25rem 0 0; }
 
+/* Avis sur les dons */
+.evaluation { margin-top: calc(var(--espace) * 2); max-width: 36rem; }
+.bilan-avis { margin-top: 0; font-weight: 700; }
+.etoiles { color: var(--accent); font-size: 1rem; letter-spacing: .1em; }
+
 /* Tableaux éventuels (documentation) */
 table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; padding: .5rem .7rem; border-bottom: var(--epais) solid var(--bordure-douce); }

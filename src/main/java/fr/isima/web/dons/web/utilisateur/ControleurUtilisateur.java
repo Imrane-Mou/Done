@@ -1,6 +1,7 @@
 package fr.isima.web.dons.web.utilisateur;
 
 import fr.isima.web.dons.config.ConfigurationCache;
+import fr.isima.web.dons.depot.BilanAvis;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.Utilisateur;
@@ -8,6 +9,7 @@ import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.DoublonException;
 import fr.isima.web.dons.service.ServiceAnnonce;
+import fr.isima.web.dons.service.ServiceAvis;
 import fr.isima.web.dons.service.ServiceBlocage;
 import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.web.annonce.AnnonceDto;
@@ -37,6 +39,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.ModelAndView;
 
+import java.time.Instant;
+
 /** Ressource utilisateur, adressée par pseudo : {@code /utilisateurs/{pseudo}} ; inscription. */
 @Controller
 public class ControleurUtilisateur {
@@ -47,13 +51,16 @@ public class ControleurUtilisateur {
     private final ServiceUtilisateur service;
     private final ServiceAnnonce serviceAnnonce;
     private final ServiceBlocage serviceBlocage;
+    private final ServiceAvis serviceAvis;
     private final AssembleurUtilisateur assembleur;
 
     public ControleurUtilisateur(ServiceUtilisateur service, ServiceAnnonce serviceAnnonce,
-                                 ServiceBlocage serviceBlocage, AssembleurUtilisateur assembleur) {
+                                 ServiceBlocage serviceBlocage, ServiceAvis serviceAvis,
+                                 AssembleurUtilisateur assembleur) {
         this.service = service;
         this.serviceAnnonce = serviceAnnonce;
         this.serviceBlocage = serviceBlocage;
+        this.serviceAvis = serviceAvis;
         this.assembleur = assembleur;
     }
 
@@ -106,18 +113,30 @@ public class ControleurUtilisateur {
 
     // ----------------------------------------------------------------- profil
 
-    /** Profil public : identique pour tous les appelants, donc cacheable en cache partagé. */
+    /**
+     * Profil public : identique pour tous les appelants, donc cacheable en cache partagé.
+     * Le bilan des avis en fait partie : un nouvel avis change l'ETag (les avis ne sont
+     * jamais modifiés ni supprimés, leur nombre suffit) et la date de dernière modification.
+     */
     @GetMapping(value = "/utilisateurs/{pseudo}",
             produces = {TypesMedias.HAL, TypesMedias.HAL_FORMS, MediaType.APPLICATION_JSON_VALUE})
     public ResponseEntity<EntityModel<UtilisateurDto>> detailHal(@PathVariable String pseudo,
                                                                  ServletWebRequest requete) {
         Utilisateur utilisateur = service.parPseudo(pseudo);
+        BilanAvis bilan = serviceAvis.bilan(utilisateur.getId());
         MediaType media = TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL);
-        String etag = Conditionnel.etagRessource("utilisateur", utilisateur.getId(), utilisateur.getVersion(), media);
-        if (Conditionnel.nonModifie(requete, etag, utilisateur.getDateModification(), ConfigurationCache.PUBLIC_COURT)) {
+        String etag = Conditionnel.etagRessource("utilisateur", utilisateur.getId(), utilisateur.getVersion(),
+                Conditionnel.variante(media) + "-a" + bilan.nombre());
+        if (Conditionnel.nonModifie(requete, etag, plusRecente(utilisateur.getDateModification(), bilan.dernierAvis()),
+                ConfigurationCache.PUBLIC_COURT)) {
             return null;
         }
-        return ResponseEntity.ok().cacheControl(ConfigurationCache.PUBLIC_COURT).body(assembleur.toModel(utilisateur));
+        return ResponseEntity.ok().cacheControl(ConfigurationCache.PUBLIC_COURT)
+                .body(assembleur.toModel(utilisateur, bilan));
+    }
+
+    private static Instant plusRecente(Instant date, Instant autre) {
+        return autre != null && autre.isAfter(date) ? autre : date;
     }
 
     /** Profil public HTML et annonces publiées du membre. */
@@ -132,15 +151,16 @@ public class ControleurUtilisateur {
         CacheControl cache = ConfigurationCache.pourLecturePublique(appelant != null);
         // Bouton « Bloquer » / « Débloquer » : l'état du blocage fait partie de la page.
         boolean bloque = serviceBlocage.aBloque(appelant, utilisateur.getId());
+        BilanAvis bilan = serviceAvis.bilan(utilisateur.getId());
         String etag = Conditionnel.etagCollection(annonces, MediaType.TEXT_HTML,
                 "utilisateur=" + utilisateur.getId() + ":" + utilisateur.getVersion()
                 + "|" + Conditionnel.requeteNormalisee(requete.getRequest()) + "|appelant=" + appelant
-                + "|bloque=" + bloque);
+                + "|bloque=" + bloque + "|avis=" + bilan.nombre());
         if (Conditionnel.nonModifie(requete, etag, null, cache)) {
             return null;
         }
         Conditionnel.cache(requete, cache);
-        modele.addAttribute("utilisateur", UtilisateurDto.publicDe(utilisateur))
+        modele.addAttribute("utilisateur", UtilisateurDto.publicDe(utilisateur, bilan))
                 .addAttribute("estMoi", utilisateur.getId().equals(appelant))
                 .addAttribute("bloque", bloque)
                 .addAttribute("annonces", annonces.map(a -> AnnonceDto.de(a, null)).getContent())

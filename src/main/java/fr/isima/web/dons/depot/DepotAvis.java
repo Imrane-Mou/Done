@@ -9,11 +9,15 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface DepotAvis extends JpaRepository<Avis, Long> {
 
-    @EntityGraph(attributePaths = {"auteur", "annonce"})
+    @EntityGraph(attributePaths = {"auteur", "destinataire", "annonce"})
     Page<Avis> findByDestinataireId(Long destinataireId, Pageable pageable);
+
+    @EntityGraph(attributePaths = {"auteur", "destinataire", "annonce"})
+    Optional<Avis> findAvecDetailsById(Long id);
 
     @EntityGraph(attributePaths = {"auteur", "destinataire"})
     List<Avis> findByAnnonceIdOrderByDateCreation(Long annonceId);
@@ -21,7 +25,7 @@ public interface DepotAvis extends JpaRepository<Avis, Long> {
     boolean existsByAnnonceIdAndAuteurId(Long annonceId, Long auteurId);
 
     @Query("""
-            select new fr.isima.web.dons.depot.BilanAvis(avg(a.note), count(a))
+            select new fr.isima.web.dons.depot.BilanAvis(avg(a.note), count(a), max(a.dateCreation))
             from Avis a where a.destinataire.id = :destinataireId
             """)
     BilanAvis bilan(@Param("destinataireId") Long destinataireId);

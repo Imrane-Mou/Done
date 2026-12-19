@@ -71,7 +71,7 @@ public class ConfigurationSecurite {
     /** Chemins publics en lecture (GET et HEAD). */
     private static final String[] LECTURE_PUBLIQUE = {
             "/", "/annonces", "/annonces/**", "/categories", "/categories/**", "/lots", "/lots/**", "/utilisateurs/**",
-            "/mots-cles", "/zones", "/documentation", "/documentation/**", "/inscription", "/connexion",
+            "/avis/**", "/mots-cles", "/zones", "/documentation", "/documentation/**", "/inscription", "/connexion",
             "/css/**", "/js/**", "/favicon.ico", "/error"
     };
 
