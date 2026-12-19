@@ -1,0 +1,118 @@
+% Diagramme de classes du domaine (UML) : paquetage domaine/, tel qu'il est codé.
+% Grille de 3 colonnes (x = 0, 7, 14) et 4 rangées. Chaque classe est ancrée par son
+% bord supérieur ; une rangée commence 1,6 cm sous la plus haute classe de la précédente.
+% Aucun trait ne croise un autre : Notification -> RechercheSauvegardee passe au-dessus.
+% Flèche ouverte : sens de navigation (côté propriétaire de l'association JPA).
+\begin{tikzpicture}[
+    font=\footnotesize,
+    classe/.style={draw, fill=blue!5, inner xsep=0pt, inner ysep=2pt, anchor=north},
+    nav/.style={thick, -{Straight Barb[length=1.8mm, width=2.6mm]}},
+    asso/.style={thick},
+    compo/.style={thick, {Diamond[length=3.2mm, width=2.2mm]}-{Straight Barb[length=1.8mm, width=2.6mm]}},
+    dep/.style={thick, dashed, -{Straight Barb[length=1.8mm, width=2.6mm]}},
+    note/.style={align=left, inner sep=4pt, font=\scriptsize},
+    m/.style={font=\scriptsize, inner sep=1.5pt},
+    r/.style={font=\scriptsize\itshape, inner sep=1.5pt}]
+  \renewcommand{\arraystretch}{1}
+  % \classe{nœud}{position}{nom}{attributs}{méthodes} ; \donnee : sans compartiment de méthodes.
+  \def\classe#1#2#3#4#5{\node[classe] (#1) at (#2) {%
+    \begin{tabular}{@{\hspace{3pt}}p{4.7cm}@{\hspace{3pt}}}
+      \multicolumn{1}{@{\hspace{3pt}}c@{\hspace{3pt}}}{#3}\\\hline #4\\\hline #5
+    \end{tabular}};}
+  \def\donnee#1#2#3#4{\node[classe] (#1) at (#2) {%
+    \begin{tabular}{@{\hspace{3pt}}p{4.7cm}@{\hspace{3pt}}}
+      \multicolumn{1}{@{\hspace{3pt}}c@{\hspace{3pt}}}{#3}\\\hline #4
+    \end{tabular}};}
+  \coordinate (cA) at (0,0);
+  \coordinate (cB) at (7,0);
+  \coordinate (cC) at (14,0);
+
+  % ---- rangée 1
+  \classe{R}{cA}{\textbf{RechercheSauvegardee}}
+    {nom : String\\criteres : CritereRecherche\\notificationsActivees : boolean\\derniereVerification : Instant}
+    {activerNotifications(boolean)\\marquerVerifiee(Instant)\\peutNotifierPour(Long) : boolean}
+  \classe{U}{cB}{\textbf{Utilisateur}}
+    {pseudo : String\\email : String\\motDePasseHash : String\\nomAffichage : String\\zoneDefaut : Zone\\notificationsActivees : boolean\\versionCompte : int\\roles : Set<Role>}
+    {changerMotDePasse(String)\\modifierProfil(…)\\ajouterRole(Role)\\\underline{normaliserEmail(String) : String}}
+  \classe{N}{cC}{\textbf{Notification}}
+    {type : TypeNotification\\lue : boolean\\dateCreation : Instant\\annonce : Annonce [0..1]\\conversation : Conversation [0..1]}
+    {\underline{nouvelleAnnonce(…)}\\\underline{nouveauMessage(…)}\\\underline{annonceReservee(…)}\\marquerLue()}
+
+  % ---- rangée 2
+  \path (U.south) ++(0,-1.6) coordinate (r2);
+  \donnee{F}{cA |- r2}{\textbf{Favori}}
+    {id : FavoriId\\dateAjout : Instant}
+  \classe{A}{cB |- r2}{\textbf{Annonce}}
+    {titre : String\\description : String\\etat : Etat\\statut : StatutAnnonce\\modeRemise : ModeRemise\\zone : Zone\\datePublication : Instant}
+    {changerStatut(…) : boolean\\reserverPour(…)\\remplacerMotsCles(…)\\ajouterPhoto(…) : Photo\\retirerPhoto(Long)\\estConsultablePar(Long) : boolean}
+  \classe{L}{cC |- r2}{\textbf{Lot}}
+    {titre : String\\description : String\\statut : StatutLot}
+    {rattacher(Annonce)\\detacher(Annonce)\\changerStatut(…)\\estConsultablePar(Long) : boolean}
+
+  % ---- rangée 3
+  \path (A.south) ++(0,-1.6) coordinate (r3);
+  \classe{M}{cA |- r3}{\textbf{MotCle}}
+    {libelle : String}
+    {\underline{normaliser(String) : String}}
+  \donnee{P}{cB |- r3}{\textbf{Photo}}
+    {format : FormatPhoto\\taille : int\\dateAjout : Instant}
+  \classe{C}{cC |- r3}{\textbf{Conversation}}
+    {initiateur : Utilisateur\\destinataire : Utilisateur\\dateCreation : Instant\\dernierMessageLe : Instant}
+    {\underline{surAnnonce(…)}\\\underline{surLot(…)}\\aPourParticipant(Long) : boolean\\noterMessage(Instant)}
+
+  % ---- rangée 4
+  \path (C.south) ++(0,-1.6) coordinate (r4);
+  \donnee{EB}{cA |- r4}{\textbf{\textit{EntiteBase}} \{abstract\}}
+    {id : Long\\version : Long (@Version)}
+  \donnee{CP}{cB |- r4}{\textbf{ContenuPhoto}}
+    {photoId : Long\\octets : byte[]}
+  \classe{Msg}{cC |- r4}{\textbf{Message}}
+    {auteur : Utilisateur\\contenu : String\\dateEnvoi : Instant\\lu : boolean}
+    {marquerLu()}
+
+  % Note UML (coin replié) rattachée à EntiteBase.
+  \node[note, anchor=north] (nEB) at ([yshift=-7mm]EB.south)
+    {Superclasse de toutes les entités,\\sauf Favori et ContenuPhoto};
+  \draw (nEB.north west) -- ([xshift=-2mm]nEB.north east) -- ([yshift=-2mm]nEB.north east)
+        -- (nEB.south east) -- (nEB.south west) -- cycle;
+  \draw ([xshift=-2mm]nEB.north east) |- ([yshift=-2mm]nEB.north east);
+  \draw[dashed] (nEB.north) -- (EB.south);
+
+  % ---- associations (multiplicité et rôle du côté de la classe désignée)
+  \draw[nav] (R.east) -- node[r, above, pos=0.6]{proprietaire} node[m, below, pos=0.12]{*}
+      node[m, below, pos=0.88]{1} (R.east -| U.west);
+  \draw[nav] (N.west) -- node[r, above, pos=0.6]{destinataire} node[m, below, pos=0.12]{*}
+      node[m, below, pos=0.88]{1} (N.west -| U.east);
+  \draw[nav] (N.north) -- node[m, right, pos=0.4]{*} ++(0,0.8)
+      -| node[r, above, pos=0.42]{recherche} node[m, right, pos=0.9]{0..1} (R.north);
+  \draw[nav] ([xshift=-7mm]F.north east) -- node[m, right, pos=0.18]{*}
+      node[r, above left, pos=0.6]{utilisateur} node[m, below right, pos=0.88]{1} ([xshift=7mm]U.south west);
+  \draw[nav] (F.east) -- node[r, above, pos=0.55]{annonce} node[m, below, pos=0.12]{*}
+      node[m, below, pos=0.88]{1} (F.east -| A.west);
+  \coordinate (a1) at ([xshift=-7mm]A.north);
+  \coordinate (a2) at ([xshift=7mm]A.north);
+  \draw[nav] (a1) -- node[m, left, pos=0.15]{*} node[r, left, pos=0.55]{donneur}
+      node[m, left, pos=0.88]{1} (a1 |- U.south);
+  \draw[nav] (a2) -- node[m, right, pos=0.15]{*} node[r, right, pos=0.55]{reservataire}
+      node[m, right, pos=0.88]{0..1} (a2 |- U.south);
+  \draw[asso] (L.west) -- node[r, above, pos=0.18]{lot} node[m, below, pos=0.12]{0..1}
+      node[r, above, pos=0.76]{annonces} node[m, below, pos=0.88]{*} (L.west -| A.east);
+  \draw[nav] ([xshift=7mm]L.north west) -- node[m, left, pos=0.18]{*}
+      node[r, above right, pos=0.6]{donneur} node[m, below left, pos=0.88]{1} ([xshift=-7mm]U.south east);
+  \draw[nav] ([xshift=7mm]A.south west) -- node[m, left, pos=0.12]{*}
+      node[r, above left, pos=0.55]{motsCles} node[m, right, pos=0.82]{0..10} ([xshift=-7mm]M.north east);
+  \draw[compo] (A.south) -- node[m, right, pos=0.25]{1} node[r, right, pos=0.55]{photos}
+      node[m, right, pos=0.86]{0..6 \{ordered\}} (A.south |- P.north);
+  \draw[dep] (CP.north) -- node[m, right, pos=0.5]{photoId = id (clé étrangère seule)} (CP.north |- P.south);
+  \coordinate (c1) at ([xshift=7mm]C.north west);
+  \coordinate (a3) at ([xshift=-7mm]A.south east);
+  \draw[nav] (c1) -- node[m, left, pos=0.12]{*} node[r, above right, pos=0.7]{annonce}
+      node[m, below left, pos=0.9]{0..1} (a3);
+  \draw[nav] (C.north) -- node[m, right, pos=0.06]{*} node[r, right, pos=0.8]{lot}
+      node[m, right, pos=0.93]{0..1} (C.north |- L.south);
+  \draw[nav] (Msg.north) -- node[m, right, pos=0.12]{*} node[r, right, pos=0.55]{conversation}
+      node[m, right, pos=0.88]{1} (Msg.north |- C.south);
+  % Contrainte {xor} : une conversation porte sur une annonce ou sur un lot (CHECK en base).
+  \path (c1) -- (a3) coordinate[pos=0.3] (x1);
+  \draw[dashed] (x1) -- node[m, above]{\{xor\}} (x1 -| C.north);
+\end{tikzpicture}

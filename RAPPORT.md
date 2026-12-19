@@ -79,6 +79,7 @@ par ressource** sert ses représentations HTML et HAL.
 %% tikz: docs/rapport/diagrammes/donnees.tex | Modèle de données et cardinalités | 1
 erDiagram
   UTILISATEUR ||--o{ ANNONCE : publie
+  UTILISATEUR |o--o{ ANNONCE : "bénéficie de"
   UTILISATEUR ||--o{ LOT : constitue
   LOT |o--o{ ANNONCE : regroupe
   ANNONCE }o--o{ MOT_CLE : "0..10 mots-clés"
@@ -127,7 +128,8 @@ erDiagram
 - **Jetons** : `versionCompte` est incrémentée au changement de mot de passe, ce
   qui révoque tous les jetons déjà émis sans aucune liste noire côté serveur.
 
-Chaque entité hérite d'`EntiteBase`, qui porte `@Version`. Cette version sert au
+Les entités héritent d'`EntiteBase`, qui porte l'identifiant généré et `@Version`, sauf
+`Favori` (clé composite) et `ContenuPhoto` (clé de sa photo). Cette version sert au
 verrouillage optimiste et à la dérivation des ETag (§4).
 
 **Migrations.** Le schéma vient exclusivement de Flyway (`ddl-auto: none` dans tous
@@ -154,6 +156,209 @@ vérifie l'autre côté sur un vrai PostgreSQL 17, l'image de production, démar
 Testcontainers : les cinq migrations, le mapping (`ddl-auto=validate`), le parcours
 complet et la recherche (casse et accents ignorés, `%` et `_` cherchés tels quels).
 L'index plein texte GIN de PostgreSQL est prévu, commenté dans `V1`.
+
+## Diagramme de classes (UML)
+
+Les deux diagrammes suivants décrivent le paquetage `domaine/` tel qu'il est codé : sens de navigation des associations JPA (flèche du côté
+de la classe désignée), composition des photos, dont le cycle de vie suit l'annonce
+(`orphanRemoval`), et méthodes qui portent les invariants (soulignées si elles sont
+statiques ; `(…)` abrège leurs paramètres). Seuls les attributs principaux figurent, et
+les références qui croiseraient d'autres traits sont notées en attribut
+(`auteur : Utilisateur`).
+
+```mermaid
+%% tikz: docs/rapport/diagrammes/classes.tex | Diagramme de classes du domaine (UML) | 1
+classDiagram
+  class EntiteBase {
+    <<abstract>>
+    id : Long
+    version : Long
+  }
+  note for EntiteBase "Superclasse de toutes les entités, sauf Favori et ContenuPhoto"
+  class Utilisateur {
+    pseudo : String
+    email : String
+    motDePasseHash : String
+    nomAffichage : String
+    zoneDefaut : Zone
+    notificationsActivees : boolean
+    versionCompte : int
+    roles : Set~Role~
+    changerMotDePasse(String)
+    modifierProfil(…)
+    ajouterRole(Role)
+    normaliserEmail(String)$
+  }
+  class Annonce {
+    titre : String
+    description : String
+    etat : Etat
+    statut : StatutAnnonce
+    modeRemise : ModeRemise
+    zone : Zone
+    datePublication : Instant
+    changerStatut(…) boolean
+    reserverPour(…)
+    remplacerMotsCles(…)
+    ajouterPhoto(…) Photo
+    retirerPhoto(Long)
+    estConsultablePar(Long) boolean
+  }
+  class Lot {
+    titre : String
+    description : String
+    statut : StatutLot
+    rattacher(Annonce)
+    detacher(Annonce)
+    changerStatut(…)
+    estConsultablePar(Long) boolean
+  }
+  class MotCle {
+    libelle : String
+    normaliser(String)$
+  }
+  class Photo {
+    format : FormatPhoto
+    taille : int
+    dateAjout : Instant
+  }
+  class ContenuPhoto {
+    photoId : Long
+    octets : byte[]
+  }
+  class Favori {
+    id : FavoriId
+    dateAjout : Instant
+  }
+  class RechercheSauvegardee {
+    nom : String
+    criteres : CritereRecherche
+    notificationsActivees : boolean
+    derniereVerification : Instant
+    activerNotifications(boolean)
+    marquerVerifiee(Instant)
+    peutNotifierPour(Long) boolean
+  }
+  class Notification {
+    type : TypeNotification
+    lue : boolean
+    dateCreation : Instant
+    annonce : Annonce [0..1]
+    conversation : Conversation [0..1]
+    nouvelleAnnonce(…)$
+    nouveauMessage(…)$
+    annonceReservee(…)$
+    marquerLue()
+  }
+  class Conversation {
+    initiateur : Utilisateur
+    destinataire : Utilisateur
+    dateCreation : Instant
+    dernierMessageLe : Instant
+    surAnnonce(…)$
+    surLot(…)$
+    aPourParticipant(Long) boolean
+    noterMessage(Instant)
+  }
+  note for Conversation "annonce xor lot (contrainte CHECK en base)"
+  class Message {
+    auteur : Utilisateur
+    contenu : String
+    dateEnvoi : Instant
+    lu : boolean
+    marquerLu()
+  }
+  RechercheSauvegardee "*" --> "1" Utilisateur : proprietaire
+  Notification "*" --> "1" Utilisateur : destinataire
+  Notification "*" --> "0..1" RechercheSauvegardee : recherche
+  Favori "*" --> "1" Utilisateur : utilisateur
+  Favori "*" --> "1" Annonce : annonce
+  Annonce "*" --> "1" Utilisateur : donneur
+  Annonce "*" --> "0..1" Utilisateur : reservataire
+  Lot "0..1" -- "*" Annonce : lot, annonces
+  Lot "*" --> "1" Utilisateur : donneur
+  Annonce "*" --> "0..10" MotCle : motsCles
+  Annonce "1" *-- "0..6" Photo : photos
+  ContenuPhoto ..> Photo : photoId = id
+  Conversation "*" --> "0..1" Annonce : annonce
+  Conversation "*" --> "0..1" Lot : lot
+  Message "*" --> "1" Conversation : conversation
+```
+
+```mermaid
+%% tikz: docs/rapport/diagrammes/types.tex | Types valeur (embarqués) et énumérations du domaine (UML) | 0.9
+classDiagram
+  class CritereRecherche {
+    <<dataType>>
+    texte : String
+    codePostal : String
+    departement : String
+    etats : Set~Etat~
+    modeRemise : ModeRemise
+    motsCles : Set~String~
+    uniquementEnLot : Boolean
+    copie() CritereRecherche
+    estVide() boolean
+  }
+  class Zone {
+    <<dataType>>
+    codePostal : String
+    ville : String
+    departement : String
+    deriverDepartement(String)$
+  }
+  class FavoriId {
+    <<dataType>>
+    utilisateurId : Long
+    annonceId : Long
+  }
+  class Etat {
+    <<enumeration>>
+    NEUF
+    TRES_BON_ETAT
+    BON_ETAT
+    USAGE
+    A_REPARER
+  }
+  class StatutAnnonce {
+    <<enumeration>>
+    BROUILLON
+    PUBLIEE
+    RESERVEE
+    DONNEE
+    RETIREE
+  }
+  class StatutLot {
+    <<enumeration>>
+    OUVERT
+    RESERVE
+    DONNE
+    RETIRE
+  }
+  class FormatPhoto {
+    <<enumeration>>
+    JPEG
+    PNG
+    WEBP
+  }
+  class TypeNotification {
+    <<enumeration>>
+    NOUVELLE_ANNONCE_RECHERCHE
+    NOUVEAU_MESSAGE
+    ANNONCE_RESERVEE
+  }
+  class ModeRemise {
+    <<enumeration>>
+    MAIN_PROPRE
+    ENVOI
+    MAIN_PROPRE_OU_ENVOI
+  }
+  class Role {
+    <<enumeration>>
+    UTILISATEUR
+    ADMIN
+  }
+```
 
 # Conception REST
 

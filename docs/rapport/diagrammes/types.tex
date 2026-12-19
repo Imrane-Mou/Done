@@ -1,0 +1,39 @@
+% Types valeur (embarqués : «dataType») et énumérations du domaine (UML).
+% À gauche les types valeur, empilés ; à droite les énumérations, sur deux rangées.
+\begin{tikzpicture}[
+    font=\footnotesize,
+    type/.style={draw, inner xsep=0pt, inner ysep=2pt, anchor=north west},
+    valeur/.style={type, fill=green!7},
+    enum/.style={type, fill=orange!10}]
+  \renewcommand{\arraystretch}{1}
+  % \boite{style}{nœud}{position du coin supérieur gauche}{nom}{compartiments}
+  \def\boite#1#2#3#4#5{\node[#1] (#2) at (#3) {%
+    \begin{tabular}{@{\hspace{3pt}}l@{\hspace{3pt}}}
+      \multicolumn{1}{@{\hspace{3pt}}c@{\hspace{3pt}}}{#4}\\\hline #5
+    \end{tabular}};}
+
+  % ---- types valeur
+  \boite{valeur}{cr}{0,0}{\shortstack{«dataType»\\\textbf{CritereRecherche}}}
+    {texte : String\\codePostal : String\\departement : String\\etats : Set<Etat>\\modeRemise : ModeRemise\\motsCles : Set<String>\\uniquementEnLot : Boolean\\\hline copie() : CritereRecherche\\estVide() : boolean}
+  \boite{valeur}{zone}{[yshift=-5mm]cr.south west}{\shortstack{«dataType»\\\textbf{Zone}}}
+    {codePostal : String\\ville : String\\departement : String\\\hline \underline{deriverDepartement(String) : String}}
+  \boite{valeur}{fid}{[yshift=-5mm]zone.south west}{\shortstack{«dataType»\\\textbf{FavoriId}}}
+    {utilisateurId : Long\\annonceId : Long}
+
+  % ---- énumérations
+  \coordinate (d) at ([xshift=8mm]zone.north east);
+  \boite{enum}{etat}{d |- cr.north}{\shortstack{«enumeration»\\\textbf{Etat}}}
+    {NEUF\\TRES\_BON\_ETAT\\BON\_ETAT\\USAGE\\A\_REPARER}
+  \boite{enum}{sa}{[xshift=4mm]etat.north east}{\shortstack{«enumeration»\\\textbf{StatutAnnonce}}}
+    {BROUILLON\\PUBLIEE\\RESERVEE\\DONNEE\\RETIREE}
+  \boite{enum}{sl}{[xshift=4mm]sa.north east}{\shortstack{«enumeration»\\\textbf{StatutLot}}}
+    {OUVERT\\RESERVE\\DONNE\\RETIRE}
+  \boite{enum}{fp}{[xshift=4mm]sl.north east}{\shortstack{«enumeration»\\\textbf{FormatPhoto}}}
+    {JPEG\\PNG\\WEBP}
+  \boite{enum}{tn}{[yshift=-5mm]etat.south west}{\shortstack{«enumeration»\\\textbf{TypeNotification}}}
+    {NOUVELLE\_ANNONCE\_RECHERCHE\\NOUVEAU\_MESSAGE\\ANNONCE\_RESERVEE}
+  \boite{enum}{mr}{[xshift=4mm]tn.north east}{\shortstack{«enumeration»\\\textbf{ModeRemise}}}
+    {MAIN\_PROPRE\\ENVOI\\MAIN\_PROPRE\_OU\_ENVOI}
+  \boite{enum}{role}{[xshift=4mm]mr.north east}{\shortstack{«enumeration»\\\textbf{Role}}}
+    {UTILISATEUR\\ADMIN}
+\end{tikzpicture}
