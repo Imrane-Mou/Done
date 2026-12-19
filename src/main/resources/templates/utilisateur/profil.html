@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+<html lang="fr" xmlns:th="http://www.thymeleaf.org" xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
       th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
 <head>
     <title th:text="|${utilisateur.nomAffichage} — Plateforme de dons|">Profil</title>
@@ -11,6 +11,15 @@
         <span th:text="|@${utilisateur.pseudo}|">@marie</span> · membre depuis le
         <time th:datetime="${utilisateur.dateInscription}" th:text="${@dates.jour(utilisateur.dateInscription)}">1 septembre 2026</time>
     </p>
+
+    <!-- Bloquer un membre : plus aucune nouvelle conversation ni aucun nouveau message entre vous. -->
+    <div class="boutons" sec:authorize="isAuthenticated()" th:unless="${estMoi}">
+        <form th:action="@{/moi/blocages/{pseudo}(pseudo=${utilisateur.pseudo})}" method="post" class="en-ligne">
+            <input type="hidden" name="_method" th:value="${bloque} ? 'DELETE' : 'PUT'">
+            <button type="submit" class="bouton secondaire petit"
+                    th:text="${bloque} ? 'Débloquer ce membre' : 'Bloquer ce membre'">Bloquer ce membre</button>
+        </form>
+    </div>
 
     <section aria-labelledby="titre-annonces">
         <h2 id="titre-annonces">Ses annonces en cours</h2>

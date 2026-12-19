@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Membres bloqués — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <h1>Membres bloqués</h1>
+    <p>Vous ne pouvez ni ouvrir de conversation ni échanger de messages avec un membre bloqué, et lui non plus
+        avec vous. Vos conversations passées restent consultables.</p>
+    <p class="vide" th:if="${blocages.isEmpty()}">
+        Vous n'avez bloqué personne. Le bouton « Bloquer ce membre » figure sur chaque profil.
+    </p>
+    <ul class="liste-simple">
+        <li th:each="blocage : ${blocages}">
+            <form th:action="@{/moi/blocages/{pseudo}(pseudo=${blocage.pseudo})}" method="post">
+                <a th:href="@{/utilisateurs/{pseudo}(pseudo=${blocage.pseudo})}" th:text="${blocage.nomAffichage}">Paul</a>
+                <span class="carte-meta">bloqué le
+                    <time th:datetime="${blocage.dateBlocage}" th:text="${@dates.jour(blocage.dateBlocage)}">1 décembre</time>
+                </span>
+                <input type="hidden" name="_method" value="DELETE">
+                <input type="hidden" name="retour" value="blocages">
+                <button type="submit" class="bouton secondaire petit">Débloquer</button>
+            </form>
+        </li>
+    </ul>
+    <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
+</div>
+</body>
+</html>

@@ -35,8 +35,12 @@
         </li>
     </ol>
 
-    <form th:action="@{/conversations/{id}/messages(id=${conversation.id})}" th:object="${nouveauMessage}"
-          method="post" class="formulaire">
+    <p class="message" th:if="${bloquee}">
+        Vous ne pouvez plus échanger de messages avec ce membre : l'un de vous a bloqué l'autre.
+        L'historique reste consultable.
+    </p>
+    <form th:unless="${bloquee}" th:action="@{/conversations/{id}/messages(id=${conversation.id})}"
+          th:object="${nouveauMessage}" method="post" class="formulaire">
         <div class="champ">
             <label for="contenu">Votre message</label>
             <textarea id="contenu" th:field="*{contenu}" rows="4" required maxlength="2000"

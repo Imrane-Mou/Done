@@ -8,6 +8,7 @@ import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.DoublonException;
 import fr.isima.web.dons.service.ServiceAnnonce;
+import fr.isima.web.dons.service.ServiceBlocage;
 import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.web.annonce.AnnonceDto;
 import fr.isima.web.dons.web.annonce.TriAnnonce;
@@ -45,12 +46,14 @@ public class ControleurUtilisateur {
 
     private final ServiceUtilisateur service;
     private final ServiceAnnonce serviceAnnonce;
+    private final ServiceBlocage serviceBlocage;
     private final AssembleurUtilisateur assembleur;
 
     public ControleurUtilisateur(ServiceUtilisateur service, ServiceAnnonce serviceAnnonce,
-                                 AssembleurUtilisateur assembleur) {
+                                 ServiceBlocage serviceBlocage, AssembleurUtilisateur assembleur) {
         this.service = service;
         this.serviceAnnonce = serviceAnnonce;
+        this.serviceBlocage = serviceBlocage;
         this.assembleur = assembleur;
     }
 
@@ -127,14 +130,19 @@ public class ControleurUtilisateur {
         // La page HTML contient la navigation de l'appelant : validateur et cache en dépendent.
         Long appelant = Appelant.courant().map(UtilisateurAuthentifie::getId).orElse(null);
         CacheControl cache = ConfigurationCache.pourLecturePublique(appelant != null);
+        // Bouton « Bloquer » / « Débloquer » : l'état du blocage fait partie de la page.
+        boolean bloque = serviceBlocage.aBloque(appelant, utilisateur.getId());
         String etag = Conditionnel.etagCollection(annonces, MediaType.TEXT_HTML,
                 "utilisateur=" + utilisateur.getId() + ":" + utilisateur.getVersion()
-                + "|" + Conditionnel.requeteNormalisee(requete.getRequest()) + "|appelant=" + appelant);
+                + "|" + Conditionnel.requeteNormalisee(requete.getRequest()) + "|appelant=" + appelant
+                + "|bloque=" + bloque);
         if (Conditionnel.nonModifie(requete, etag, null, cache)) {
             return null;
         }
         Conditionnel.cache(requete, cache);
         modele.addAttribute("utilisateur", UtilisateurDto.publicDe(utilisateur))
+                .addAttribute("estMoi", utilisateur.getId().equals(appelant))
+                .addAttribute("bloque", bloque)
                 .addAttribute("annonces", annonces.map(a -> AnnonceDto.de(a, null)).getContent())
                 .addAttribute("page", PageDto.de(annonces));
         return "utilisateur/profil";

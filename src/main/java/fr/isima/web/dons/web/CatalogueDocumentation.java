@@ -80,6 +80,12 @@ public final class CatalogueDocumentation {
         relation("mes-notifications", "Mes notifications", "GET, DELETE",
                 "Notifications de l'appelant (?lue=false) ; DELETE vide la liste.");
         relation("mes-conversations", "Mes conversations", "GET", "Conversations de l'appelant.");
+        relation("mes-blocages", "Membres bloqués", "GET", "Membres que l'appelant a bloqués.");
+        relation("blocage", "Blocage d'un membre", "GET, PUT, DELETE",
+                "Gabarit /moi/blocages/{pseudo} : PUT bloque le membre, DELETE le débloque (idempotents, 204). "
+                + "Tant que l'un des deux a bloqué l'autre, aucune nouvelle conversation ni aucun nouveau message "
+                + "entre eux (403) ; l'historique reste lisible.");
+        relation("utilisateur", "Membre", "GET", "Profil public du membre concerné.");
 
         erreur("introuvable", "Ressource introuvable", "404",
                 "La ressource n'existe pas, ou n'est pas visible pour vous (brouillon, recherche ou "

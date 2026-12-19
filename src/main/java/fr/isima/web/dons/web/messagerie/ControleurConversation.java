@@ -227,12 +227,15 @@ public class ControleurConversation {
                 PageRequest.of(numero, MESSAGES_PAR_PAGE, TRI_MESSAGES));
         // Le bouton « Marquer comme lu » dépend des messages non lus de toutes les pages.
         long nonLus = service.nonLus(moi.getId(), List.of(id)).getOrDefault(id, 0L);
-        if (Conditionnel.nonModifie(requete, etag(conversation, messages, "html-n" + nonLus, moi),
+        // Un blocage remplace le formulaire de réponse par un avertissement.
+        boolean bloquee = service.echangesBloques(conversation, moi.getId());
+        if (Conditionnel.nonModifie(requete, etag(conversation, messages, "html-n" + nonLus + (bloquee ? "-b" : ""), moi),
                 conversation.getDernierMessageLe(), ConfigurationCache.PRIVE)) {
             return null;
         }
         Conditionnel.cache(requete, ConfigurationCache.PRIVE);
-        modele.addAttribute("conversation", ConversationDto.de(conversation, moi.getId(), nonLus))
+        modele.addAttribute("bloquee", bloquee)
+                .addAttribute("conversation", ConversationDto.de(conversation, moi.getId(), nonLus))
                 .addAttribute("messages", messages.map(m -> MessageDto.de(m, moi.getId())).getContent())
                 .addAttribute("page", PageDto.de(messages));
         if (!modele.containsAttribute("nouveauMessage")) {

@@ -42,19 +42,26 @@ public class ServiceMessagerie {
     private final DepotUtilisateur depotUtilisateur;
     private final ServiceAnnonce serviceAnnonce;
     private final ServiceLot serviceLot;
+    private final ServiceBlocage serviceBlocage;
     private final ApplicationEventPublisher evenements;
     private final Clock horloge;
 
     public ServiceMessagerie(DepotConversation depot, DepotMessage depotMessage, DepotUtilisateur depotUtilisateur,
-                             ServiceAnnonce serviceAnnonce, ServiceLot serviceLot,
+                             ServiceAnnonce serviceAnnonce, ServiceLot serviceLot, ServiceBlocage serviceBlocage,
                              ApplicationEventPublisher evenements, Clock horloge) {
         this.depot = depot;
         this.depotMessage = depotMessage;
         this.depotUtilisateur = depotUtilisateur;
         this.serviceAnnonce = serviceAnnonce;
         this.serviceLot = serviceLot;
+        this.serviceBlocage = serviceBlocage;
         this.evenements = evenements;
         this.horloge = horloge;
+    }
+
+    /** Vrai si l'appelant ou son interlocuteur a bloqué l'autre : la conversation n'accepte plus de message. */
+    public boolean echangesBloques(Conversation conversation, Long appelantId) {
+        return serviceBlocage.existeEntre(appelantId, conversation.interlocuteurDe(appelantId).getId());
     }
 
     // ------------------------------------------------------------------ lecture
@@ -131,6 +138,7 @@ public class ServiceMessagerie {
             Lot lot = serviceLot.consulter(lotId, appelantId);
             conversation = Conversation.surLot(lot, initiateur);
         }
+        verifierEchangesPermis(conversation, appelantId);
         return new Ouverture(charger(depot.saveAndFlush(conversation)), true);
     }
 
@@ -141,6 +149,7 @@ public class ServiceMessagerie {
     @Transactional
     public Message envoyer(Long conversationId, Long appelantId, String contenu) {
         Conversation conversation = consulter(conversationId, appelantId);
+        verifierEchangesPermis(conversation, appelantId);
         depotMessage.marquerLusPour(conversationId, appelantId, Instant.now(horloge));
         Utilisateur auteur = depotUtilisateur.getReferenceById(appelantId);
         Message message = depotMessage.saveAndFlush(new Message(conversation, auteur, contenu));
@@ -161,6 +170,19 @@ public class ServiceMessagerie {
         Conversation conversation = consulter(conversationId, appelantId);
         attendue.verifier(conversation.getVersion());
         depotMessage.marquerLusPour(conversationId, appelantId, Instant.now(horloge));
+    }
+
+    /**
+     * Règle du blocage : aucune nouvelle conversation ni aucun nouveau message entre deux membres
+     * dont l'un a bloqué l'autre ; une conversation existante reste lisible.
+     *
+     * @throws AccesRefuseException ({@code 403}) si un blocage existe, dans un sens ou dans l'autre
+     */
+    private void verifierEchangesPermis(Conversation conversation, Long appelantId) {
+        if (echangesBloques(conversation, appelantId)) {
+            throw new AccesRefuseException("Vous ne pouvez plus échanger de messages avec ce membre : "
+                    + "l'un de vous a bloqué l'autre");
+        }
     }
 
     private static Conversation charger(Conversation conversation) {

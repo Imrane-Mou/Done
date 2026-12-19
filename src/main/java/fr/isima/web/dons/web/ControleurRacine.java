@@ -12,6 +12,7 @@ import fr.isima.web.dons.web.annonce.TriAnnonce;
 import fr.isima.web.dons.web.jeton.ControleurJeton;
 import fr.isima.web.dons.web.lot.ControleurLot;
 import fr.isima.web.dons.web.messagerie.ControleurConversation;
+import fr.isima.web.dons.web.moi.ControleurBlocage;
 import fr.isima.web.dons.web.moi.ControleurFavori;
 import fr.isima.web.dons.web.moi.ControleurMoi;
 import fr.isima.web.dons.web.moi.ControleurNotification;
@@ -99,6 +100,8 @@ public class ControleurRacine {
             racine.add(linkTo(ControleurRechercheSauvegardee.class).withRel("mes-recherches"));
             racine.add(linkTo(ControleurNotification.class).withRel("mes-notifications"));
             racine.add(linkTo(ControleurConversation.class).withRel("mes-conversations"));
+            racine.add(linkTo(ControleurBlocage.class).withRel("mes-blocages"));
+            racine.add(Link.of(UriTemplate.of(base + "/moi/blocages/{pseudo}"), "blocage"));
             racine.add(Link.of(base + "/jetons", "jetons")
                     .andAffordance(afford(methodOn(ControleurJeton.class).supprimer(null))));
         }

@@ -18,6 +18,7 @@
         <a class="bouton secondaire" th:href="@{/moi/favoris}">Mes favoris</a>
         <a class="bouton secondaire" th:href="@{/moi/recherches}">Mes recherches</a>
         <a class="bouton secondaire" th:href="@{/conversations}">Mes messages</a>
+        <a class="bouton secondaire" th:href="@{/moi/blocages}">Membres bloqués</a>
         <a class="bouton" th:href="@{/moi/notifications(lue=false)}"
            th:text="${nonLues == 0} ? 'Notifications' : |Notifications (${nonLues} non lue${nonLues > 1 ? 's' : ''})|">Notifications</a>
     </nav>
