@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Modération — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page">
+    <h1>Signalements</h1>
+    <nav aria-label="Filtrer les signalements" class="raccourcis">
+        <a class="bouton secondaire" th:href="@{/signalements(statut='EN_ATTENTE')}"
+           th:aria-current="${statut != null and statut.name() == 'EN_ATTENTE'} ? 'page'">À traiter</a>
+        <a class="bouton secondaire" th:href="@{/signalements}" th:aria-current="${statut == null} ? 'page'">Tous</a>
+    </nav>
+    <p>Retenir un signalement retire l'annonce signalée, ou suspend le compte signalé. Une décision est définitive.</p>
+
+    <p class="vide" th:if="${signalements.isEmpty()}">Aucun signalement.</p>
+    <ul class="liste-recherches">
+        <li class="carte" th:each="signalement, i : ${signalements}">
+            <h2 class="carte-titre">
+                <a th:if="${signalement.annonceId != null}" th:href="@{/annonces/{id}(id=${signalement.annonceId})}"
+                   th:text="|Annonce : ${signalement.annonceTitre}|">Annonce : Vélo</a>
+                <a th:if="${signalement.utilisateurSignalePseudo != null}"
+                   th:href="@{/utilisateurs/{pseudo}(pseudo=${signalement.utilisateurSignalePseudo})}"
+                   th:text="|Membre : @${signalement.utilisateurSignalePseudo}|">Membre : @paul</a>
+            </h2>
+            <p class="carte-meta">
+                <span th:text="${signalement.motifLibelle}">Arnaque</span> ·
+                signalé par <a th:href="@{/utilisateurs/{pseudo}(pseudo=${signalement.auteurPseudo})}"
+                               th:text="|@${signalement.auteurPseudo}|">@lucie</a> le
+                <time th:datetime="${signalement.dateCreation}"
+                      th:text="${@dates.jourHeure(signalement.dateCreation)}">1 décembre</time> ·
+                <strong th:text="${signalement.statutLibelle}">En attente</strong>
+                <th:block th:if="${signalement.administrateurPseudo != null}"
+                          th:text="| par @${signalement.administrateurPseudo}|"></th:block>
+            </p>
+            <p th:if="${signalement.description != null}" th:text="${signalement.description}">Précisions</p>
+            <div class="boutons" th:if="${signalement.enAttente()}">
+                <form th:each="decision : ${ {'RETENU', 'REJETE'} }"
+                      th:action="@{/signalements/{id}(id=${signalement.id})}" method="post" class="en-ligne">
+                    <input type="hidden" name="_method" value="PATCH">
+                    <input type="hidden" name="_etag" th:value="${etags[i.index]}">
+                    <input type="hidden" name="statut" th:value="${decision}">
+                    <button type="submit" th:class="${decision == 'RETENU'} ? 'bouton danger' : 'bouton secondaire'"
+                            th:text="${decision == 'RETENU'} ? 'Retenir (sanctionner)' : 'Rejeter'">Rejeter</button>
+                </form>
+            </div>
+        </li>
+    </ul>
+    <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
+</div>
+</body>
+</html>

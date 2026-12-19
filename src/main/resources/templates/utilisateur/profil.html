@@ -19,6 +19,7 @@
             <button type="submit" class="bouton secondaire petit"
                     th:text="${bloque} ? 'Débloquer ce membre' : 'Bloquer ce membre'">Bloquer ce membre</button>
         </form>
+        <details th:replace="~{fragments/signalement :: formulaire(@{/utilisateurs/{pseudo}/signalements(pseudo=${utilisateur.pseudo})}, 'Signaler ce membre')}"></details>
     </div>
 
     <section aria-labelledby="titre-annonces">

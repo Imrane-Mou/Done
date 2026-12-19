@@ -121,7 +121,8 @@ public class ServiceNotification {
     public boolean notifierReservation(Long annonceId, Long beneficiaireId) {
         Annonce annonce = depotAnnonce.findById(annonceId).orElse(null);
         Utilisateur beneficiaire = depotUtilisateur.findById(beneficiaireId).orElse(null);
-        if (annonce == null || beneficiaire == null || !beneficiaire.isNotificationsActivees()) {
+        if (annonce == null || beneficiaire == null || !beneficiaire.isActif()
+                || !beneficiaire.isNotificationsActivees()) {
             return false;
         }
         expediteur.expedier(depot.save(Notification.annonceReservee(beneficiaire, annonce)));
@@ -132,7 +133,8 @@ public class ServiceNotification {
     public boolean notifierMessage(Long conversationId, Long destinataireId) {
         Conversation conversation = depotConversation.findById(conversationId).orElse(null);
         Utilisateur destinataire = depotUtilisateur.findById(destinataireId).orElse(null);
-        if (conversation == null || destinataire == null || !destinataire.isNotificationsActivees()
+        if (conversation == null || destinataire == null || !destinataire.isActif()
+                || !destinataire.isNotificationsActivees()
                 || depot.existsByDestinataireIdAndConversationIdAndLueFalse(destinataireId, conversationId)) {
             return false;
         }
@@ -180,7 +182,7 @@ public class ServiceNotification {
     }
 
     private boolean notifierSiCorrespond(RechercheSauvegardee recherche, Annonce annonce) {
-        if (!recherche.peutNotifierPour(annonce.getDonneur().getId())) {
+        if (!recherche.peutNotifierPour(annonce.getDonneur().getId()) || !recherche.getProprietaire().isActif()) {
             return false;
         }
         Long destinataireId = recherche.getProprietaire().getId();

@@ -86,6 +86,17 @@ public final class CatalogueDocumentation {
                 + "Tant que l'un des deux a bloqué l'autre, aucune nouvelle conversation ni aucun nouveau message "
                 + "entre eux (403) ; l'historique reste lisible.");
         relation("utilisateur", "Membre", "GET", "Profil public du membre concerné.");
+        relation("signalements", "Signalements", "GET, POST",
+                "Sur une annonce : POST la signale (motif, description ; 201, 409 si un signalement de "
+                + "l'appelant y est déjà en attente). À la racine : file de modération des administrateurs "
+                + "(?statut=EN_ATTENTE|RETENU|REJETE).");
+        relation("signalement-membre", "Signaler un membre", "POST",
+                "Gabarit /utilisateurs/{pseudo}/signalements : POST signale le membre (mêmes règles).");
+        relation("signalement", "Signalement", "GET, PATCH",
+                "Visible de son auteur et des administrateurs. PATCH {\"statut\": \"RETENU\" | \"REJETE\"} "
+                + "(administrateurs, conditionnel) : décision définitive ; retenu, il retire l'annonce ou suspend "
+                + "le compte signalé.");
+        relation("auteur", "Auteur", "GET", "Membre à l'origine de la ressource.");
 
         erreur("introuvable", "Ressource introuvable", "404",
                 "La ressource n'existe pas, ou n'est pas visible pour vous (brouillon, recherche ou "

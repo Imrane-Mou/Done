@@ -5,6 +5,7 @@ import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.web.categorie.ControleurCategorie;
 import fr.isima.web.dons.web.lot.ControleurLot;
 import fr.isima.web.dons.web.messagerie.ControleurConversation;
+import fr.isima.web.dons.web.moderation.ControleurSignalement;
 import fr.isima.web.dons.web.moi.ControleurFavori;
 import fr.isima.web.dons.web.utilisateur.ControleurUtilisateur;
 import org.springframework.hateoas.EntityModel;
@@ -66,6 +67,12 @@ public class AssembleurAnnonce implements RepresentationModelAssembler<Annonce, 
             Link conversations = ControleurConversation.lienConversationsAnnonce(id);
             modele.add(annonce.estDonneePar(appelantId) ? conversations
                     : conversations.andAffordance(afford(methodOn(ControleurConversation.class).ouvrir(null, null))));
+            if (!annonce.estDonneePar(appelantId)) {
+                // Signaler l'annonce : POST uniquement (affordance HAL-FORMS).
+                modele.add(linkTo(methodOn(ControleurSignalement.class).signalerAnnonce(id, null, null))
+                        .withRel("signalements")
+                        .andAffordance(afford(methodOn(ControleurSignalement.class).signalerAnnonce(id, null, null))));
+            }
         }
         if (annonce.getLot() != null) {
             modele.add(linkTo(methodOn(ControleurLot.class).detailHal(annonce.getLot().getId(), null, null)).withRel("lot"));

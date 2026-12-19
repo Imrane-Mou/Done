@@ -67,8 +67,10 @@ public class ControleurRacine {
                                                           ServletWebRequest requete) {
         CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
         // Liens et affordances sont produits par le code : un déploiement peut les changer.
+        // Le rôle compte aussi : la file de modération n'est proposée qu'aux administrateurs.
         String etag = "\"racine-" + Conditionnel.variante(TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL))
-                + (moi == null ? "" : "-u" + moi.getId()) + "-" + EmpreinteDeploiement.valeur() + "\"";
+                + (moi == null ? "" : "-u" + moi.getId() + (moi.estAdministrateur() ? "-a" : ""))
+                + "-" + EmpreinteDeploiement.valeur() + "\"";
         if (Conditionnel.nonModifie(requete, etag, null, cache)) {
             return null;
         }
@@ -102,6 +104,10 @@ public class ControleurRacine {
             racine.add(linkTo(ControleurConversation.class).withRel("mes-conversations"));
             racine.add(linkTo(ControleurBlocage.class).withRel("mes-blocages"));
             racine.add(Link.of(UriTemplate.of(base + "/moi/blocages/{pseudo}"), "blocage"));
+            racine.add(Link.of(UriTemplate.of(base + "/utilisateurs/{pseudo}/signalements"), "signalement-membre"));
+            if (moi.estAdministrateur()) {
+                racine.add(Link.of(base + "/signalements", "signalements"));
+            }
             racine.add(Link.of(base + "/jetons", "jetons")
                     .andAffordance(afford(methodOn(ControleurJeton.class).supprimer(null))));
         }

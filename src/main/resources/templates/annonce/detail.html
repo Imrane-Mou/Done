@@ -80,6 +80,11 @@
                 th:text="${annonce.enFavori} ? '★ Retirer des favoris' : '☆ Ajouter aux favoris'">☆ Ajouter aux favoris</button>
     </form>
 
+    <!-- Signaler l'annonce (membre connecté, autre que le donneur) : POST /annonces/{id}/signalements. -->
+    <th:block th:if="${annonce.enFavori != null and !estDonneur}">
+        <details th:replace="~{fragments/signalement :: formulaire(@{/annonces/{id}/signalements(id=${annonce.id})}, 'Signaler cette annonce')}"></details>
+    </th:block>
+
     <!-- Actions du donneur : mêmes URL et méthodes HTTP que l'API (_method), même contrôle de version (_etag). -->
     <section class="actions" th:if="${estDonneur}" aria-label="Gérer l'annonce">
         <h2>Gérer l'annonce</h2>

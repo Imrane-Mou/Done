@@ -21,15 +21,17 @@ public final class UtilisateurAuthentifie implements UserDetails, CredentialsCon
     private final Long id;
     private final String pseudo;
     private final int versionCompte;
+    private final boolean actif;
     private final Set<GrantedAuthority> autorites;
     private String motDePasseHash;
 
-    private UtilisateurAuthentifie(Long id, String pseudo, String motDePasseHash, int versionCompte,
+    private UtilisateurAuthentifie(Long id, String pseudo, String motDePasseHash, int versionCompte, boolean actif,
                                    Set<GrantedAuthority> autorites) {
         this.id = id;
         this.pseudo = pseudo;
         this.motDePasseHash = motDePasseHash;
         this.versionCompte = versionCompte;
+        this.actif = actif;
         this.autorites = autorites;
     }
 
@@ -38,7 +40,7 @@ public final class UtilisateurAuthentifie implements UserDetails, CredentialsCon
                 .map(role -> new SimpleGrantedAuthority("ROLE_" + role.name()))
                 .collect(Collectors.toUnmodifiableSet());
         return new UtilisateurAuthentifie(utilisateur.getId(), utilisateur.getPseudo(),
-                utilisateur.getMotDePasseHash(), utilisateur.getVersionCompte(), autorites);
+                utilisateur.getMotDePasseHash(), utilisateur.getVersionCompte(), utilisateur.isActif(), autorites);
     }
 
     public Long getId() {
@@ -88,9 +90,13 @@ public final class UtilisateurAuthentifie implements UserDetails, CredentialsCon
         return true;
     }
 
+    /**
+     * Compte suspendu par la modération : la connexion est refusée (avec le même message
+     * qu'un mot de passe erroné, pour ne rien révéler du compte) et ses jetons sont rejetés.
+     */
     @Override
     public boolean isEnabled() {
-        return true;
+        return actif;
     }
 
     /** L'empreinte n'est plus conservée une fois l'authentification réalisée. */

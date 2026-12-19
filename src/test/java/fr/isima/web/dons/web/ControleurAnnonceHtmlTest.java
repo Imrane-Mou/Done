@@ -14,6 +14,7 @@ import fr.isima.web.dons.service.ServiceAnnonce;
 import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.web.annonce.AssembleurAnnonce;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
+import fr.isima.web.dons.web.moderation.Moderation;
 import fr.isima.web.dons.web.support.FormatDates;
 import fr.isima.web.dons.web.support.Navigation;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,7 +51,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Variante HTML de la ressource annonce : vues, formulaires, POST-redirect-GET. */
 @WebMvcTest(ControleurAnnonce.class)
-@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class})
+@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class, Moderation.class})
 class ControleurAnnonceHtmlTest extends TrancheWebBase {
 
     @MockitoBean

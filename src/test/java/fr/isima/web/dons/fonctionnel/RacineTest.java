@@ -1,6 +1,7 @@
 package fr.isima.web.dons.fonctionnel;
 
 import com.jayway.jsonpath.JsonPath;
+import fr.isima.web.dons.domaine.Role;
 import fr.isima.web.dons.web.support.EmpreinteDeploiement;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -104,6 +105,21 @@ class RacineTest extends TestFonctionnelBase {
         mvc.perform(get("/").accept(HAL).header(HttpHeaders.IF_NONE_MATCH, "\"racine-hal\""))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ETAG, etag));
+    }
+
+    /** La file de modération n'est proposée qu'aux administrateurs : le rôle entre dans l'ETag. */
+    @Test
+    void racineAdministrateur_fileDeModeration_etagSelonLeRole() throws Exception {
+        String avant = mvc.perform(get("/").accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                .andExpect(jsonPath("$._links.signalements").doesNotExist())
+                .andExpect(jsonPath("$._links.signalement-membre.templated").value(true))
+                .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
+
+        depotUtilisateur.findByPseudo("marie").orElseThrow().ajouterRole(Role.ADMIN);
+        mvc.perform(get("/").accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .header(HttpHeaders.IF_NONE_MATCH, avant))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._links.signalements.href").value("http://localhost/signalements"));
     }
 
     @Test

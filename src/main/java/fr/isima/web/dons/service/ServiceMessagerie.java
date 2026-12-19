@@ -174,11 +174,16 @@ public class ServiceMessagerie {
 
     /**
      * Règle du blocage : aucune nouvelle conversation ni aucun nouveau message entre deux membres
-     * dont l'un a bloqué l'autre ; une conversation existante reste lisible.
+     * dont l'un a bloqué l'autre ; une conversation existante reste lisible. Un compte suspendu
+     * ne reçoit plus de message non plus.
      *
-     * @throws AccesRefuseException ({@code 403}) si un blocage existe, dans un sens ou dans l'autre
+     * @throws AccesRefuseException ({@code 403}) si un blocage existe, dans un sens ou dans l'autre,
+     *                              ou si l'interlocuteur est suspendu
      */
     private void verifierEchangesPermis(Conversation conversation, Long appelantId) {
+        if (!conversation.interlocuteurDe(appelantId).isActif()) {
+            throw new AccesRefuseException("Ce compte est suspendu : vous ne pouvez plus lui écrire");
+        }
         if (echangesBloques(conversation, appelantId)) {
             throw new AccesRefuseException("Vous ne pouvez plus échanger de messages avec ce membre : "
                     + "l'un de vous a bloqué l'autre");
