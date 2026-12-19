@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title>Catégories — Plateforme de dons</title>
+</head>
+<body>
+<div id="contenu-page">
+    <h1>Catégories</h1>
+    <p>Choisir une catégorie principale affiche aussi les annonces de ses sous-catégories.</p>
+    <div class="grille">
+        <section class="carte" th:each="branche : ${categories.branches}"
+                 th:aria-labelledby="|categorie-${branche.racine.id}|">
+            <h2 class="carte-titre" th:id="|categorie-${branche.racine.id}|">
+                <a th:href="@{/annonces(categorie=${branche.racine.id})}" th:text="${branche.racine.nom}">Maison</a>
+            </h2>
+            <p class="carte-meta" th:unless="${branche.racine.active}">Fermée aux nouvelles annonces</p>
+            <p th:if="${branche.racine.description != null}" th:text="${branche.racine.description}">Mobilier, décoration…</p>
+            <ul th:unless="${branche.sousCategories.isEmpty()}">
+                <li th:each="sousCategorie : ${branche.sousCategories}">
+                    <a th:href="@{/annonces(categorie=${sousCategorie.id})}" th:text="${sousCategorie.nom}">Meubles</a>
+                    <small th:unless="${sousCategorie.active}">(fermée aux nouvelles annonces)</small>
+                </li>
+            </ul>
+        </section>
+    </div>
+</div>
+</body>
+</html>

@@ -2,6 +2,7 @@ package fr.isima.web.dons.web.annonce;
 
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.securite.Appelant;
+import fr.isima.web.dons.web.categorie.ControleurCategorie;
 import fr.isima.web.dons.web.lot.ControleurLot;
 import fr.isima.web.dons.web.messagerie.ControleurConversation;
 import fr.isima.web.dons.web.moi.ControleurFavori;
@@ -48,6 +49,8 @@ public class AssembleurAnnonce implements RepresentationModelAssembler<Annonce, 
         EntityModel<AnnonceDto> modele = EntityModel.of(AnnonceDto.de(annonce, enFavori, appelantId), self);
         modele.add(linkTo(methodOn(ControleurUtilisateur.class)
                 .detailHal(annonce.getDonneur().getPseudo(), null)).withRel("donneur"));
+        modele.add(linkTo(methodOn(ControleurCategorie.class).detailHal(annonce.getCategorie().getId(), null, null))
+                .withRel("categorie"));
         modele.add(linkTo(methodOn(ControleurAnnonce.class).motsClesHal(id, null, null)).withRel("mots-cles"));
         // Images directement utilisables (principale en tête, type de média annoncé) + leur collection.
         annonce.getPhotos().forEach(photo -> modele.add(ControleurPhoto.lienImage(id, photo).withRel("photo")));

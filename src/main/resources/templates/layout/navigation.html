@@ -6,6 +6,7 @@
         <a class="marque" th:href="@{/}">Plateforme de dons</a>
         <ul class="menu">
             <li th:with="actif=${@navigation.dans('/annonces')}"><a th:href="@{/annonces}" th:aria-current="${actif} ? 'page'">Annonces</a></li>
+            <li th:with="actif=${@navigation.dans('/categories')}"><a th:href="@{/categories}" th:aria-current="${actif} ? 'page'">Catégories</a></li>
             <li th:with="actif=${@navigation.dans('/lots')}"><a th:href="@{/lots}" th:aria-current="${actif} ? 'page'">Lots</a></li>
             <th:block sec:authorize="isAuthenticated()">
                 <li th:with="actif=${@navigation.sur('/moi')}"><a th:href="@{/moi}" th:aria-current="${actif} ? 'page'">Mon espace</a></li>

@@ -2,6 +2,7 @@ package fr.isima.web.dons.web;
 
 import fr.isima.web.dons.config.ConfigurationSecurite;
 import fr.isima.web.dons.config.ProprietesApplication;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.Utilisateur;
 import fr.isima.web.dons.securite.CookieJeton;
 import fr.isima.web.dons.securite.GestionnaireAccesRefuse;
@@ -40,6 +41,13 @@ public abstract class TrancheWebBase {
     protected static <T> T avecId(T entite, Long id) {
         ReflectionTestUtils.setField(entite, "id", id);
         return entite;
+    }
+
+    /** Catégorie « persistée » : identifiant et version, comme lue en base. */
+    protected static Categorie categorie(long id, String nom) {
+        Categorie categorie = avecId(new Categorie(nom, null, null), id);
+        ReflectionTestUtils.setField(categorie, "version", 0L);
+        return categorie;
     }
 
     protected static Utilisateur utilisateur(long id, String pseudo) {

@@ -32,6 +32,8 @@
         </div>
 
         <dl class="caracteristiques">
+            <dt>Catégorie</dt>
+            <dd><a th:href="@{/annonces(categorie=${annonce.categorieId})}" th:text="${categorie}">Meubles</a></dd>
             <dt>État</dt>
             <dd th:text="${annonce.etatLibelle}">Bon état</dd>
             <dt>Lieu</dt>

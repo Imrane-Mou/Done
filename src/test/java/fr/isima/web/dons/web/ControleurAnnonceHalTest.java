@@ -2,7 +2,6 @@ package fr.isima.web.dons.web;
 
 import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
-import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.MotCle;
@@ -53,6 +52,9 @@ class ControleurAnnonceHalTest extends TrancheWebBase {
     private ServiceAnnonce service;
 
     @MockitoBean
+    private fr.isima.web.dons.service.ServiceCategorie serviceCategorie;
+
+    @MockitoBean
     private fr.isima.web.dons.service.ServiceFavori serviceFavori;
 
     @MockitoBean
@@ -67,13 +69,13 @@ class ControleurAnnonceHalTest extends TrancheWebBase {
         marie = utilisateur(1, "marie");
         paul = utilisateur(2, "paul");
         annonce = avecId(new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer", Etat.A_REPARER,
-                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null)), 42L);
+                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, categorie(1, "Divers")), 42L);
         annonce.ajouterMotCle(new MotCle("velo"));
         annonce.changerStatut(StatutAnnonce.PUBLIEE, Instant.parse("2026-11-20T09:12:00Z"));
         org.springframework.test.util.ReflectionTestUtils.setField(annonce, "version", 0L);
         when(service.consulter(eq(42L), any())).thenReturn(annonce);
         when(service.versionConsultable(eq(42L), any())).thenReturn(
-                new VersionAnnonce(42L, 0L, Instant.parse("2026-11-21T14:03:00Z"), StatutAnnonce.PUBLIEE, 1L));
+                new VersionAnnonce(42L, 0L, Instant.parse("2026-11-21T14:03:00Z"), StatutAnnonce.PUBLIEE, 1L, 0L));
     }
 
     @Test

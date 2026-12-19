@@ -37,6 +37,8 @@ public record AnnonceDto(
         String donneurPseudo,
         String donneurNomAffichage,
         Long lotId,
+        /* la catégorie elle-même est une ressource : lien « categorie » en HAL */
+        Long categorieId,
         /*
          * pseudo du bénéficiaire quand l'annonce est réservée pour quelqu'un, montré au seul
          * donneur et au bénéficiaire lui-même ; sinon absent
@@ -79,6 +81,7 @@ public record AnnonceDto(
                 annonce.getDonneur().getPseudo(),
                 annonce.getDonneur().getNomAffichage(),
                 annonce.getLot() == null ? null : annonce.getLot().getId(),
+                annonce.getCategorie().getId(),
                 beneficiaireVuPar(annonce, appelantId),
                 enFavori,
                 annonce.getPhotos().stream().map(Photo::getId).toList());

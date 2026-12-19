@@ -44,6 +44,9 @@ public class FormulaireRecherche {
 
     private Boolean uniquementEnLot;
 
+    /** Identifiant d'une catégorie ; une catégorie principale inclut ses sous-catégories. */
+    private Long categorie;
+
     private boolean notificationsActivees = true;
 
     public static FormulaireRecherche depuis(RechercheSauvegardee recherche) {
@@ -63,6 +66,7 @@ public class FormulaireRecherche {
         formulaire.modeRemise = criteres.getModeRemise();
         formulaire.motsCles = new LinkedHashSet<>(criteres.getMotsCles());
         formulaire.uniquementEnLot = criteres.getUniquementEnLot();
+        formulaire.categorie = criteres.getCategorie();
         return formulaire;
     }
 
@@ -76,6 +80,7 @@ public class FormulaireRecherche {
         criteres.setModeRemise(modeRemise);
         criteres.setMotsCles(motsCles);
         criteres.setUniquementEnLot(uniquementEnLot);
+        criteres.setCategorie(categorie);
         return criteres;
     }
 
@@ -141,6 +146,14 @@ public class FormulaireRecherche {
 
     public void setUniquementEnLot(Boolean uniquementEnLot) {
         this.uniquementEnLot = uniquementEnLot;
+    }
+
+    public Long getCategorie() {
+        return categorie;
+    }
+
+    public void setCategorie(Long categorie) {
+        this.categorie = categorie;
     }
 
     public boolean isNotificationsActivees() {

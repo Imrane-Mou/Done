@@ -49,7 +49,7 @@ class RacineTest extends TestFonctionnelBase {
                 .andExpect(jsonPath("$._links.jetons.href").value("http://localhost/jetons"))
                 .andExpect(jsonPath("$._links.recherche.templated").value(true))
                 .andExpect(jsonPath("$._links.recherche.href",
-                        allOf(containsString("/annonces{?texte,departement,codePostal,etats,motsCles"), containsString("tri}"))))
+                        allOf(containsString("/annonces{?texte,categorie,departement,codePostal,etats,motsCles"), containsString("tri}"))))
                 .andExpect(jsonPath("$._links.curies[0].name").value("dons"))
                 .andExpect(jsonPath("$._links.curies[0].href", endsWith("/documentation/{rel}")))
                 .andExpect(jsonPath("$._links.curies[0].templated").value(true))

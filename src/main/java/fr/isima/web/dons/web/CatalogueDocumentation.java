@@ -30,8 +30,16 @@ public final class CatalogueDocumentation {
 
     static {
         relation("annonces", "Collection des annonces", "GET, POST",
-                "Recherche paginée et filtrée (texte, codePostal, departement, etats, modeRemise, motsCles, "
-                + "uniquementEnLot, donneur, page, size, tri). POST crée une annonce (authentification requise).");
+                "Recherche paginée et filtrée (texte, categorie, codePostal, departement, etats, modeRemise, motsCles, "
+                + "uniquementEnLot, donneur, page, size, tri). POST crée une annonce (authentification requise). "
+                + "Une catégorie principale inclut ses sous-catégories.");
+        relation("categories", "Catégories", "GET, POST",
+                "Hiérarchie des catégories sur deux niveaux, chaque catégorie principale suivie de ses "
+                + "sous-catégories (parentId). POST en crée une (administrateurs).");
+        relation("categorie", "Catégorie", "GET, PUT",
+                "Catégorie de l'annonce, ou catégorie elle-même. PUT la remplace (administrateurs, conditionnel) ; "
+                + "une catégorie fermée (active: false) n'accueille plus de nouvelle annonce.");
+        relation("parent", "Catégorie parente", "GET", "Catégorie principale dont la catégorie est une sous-catégorie.");
         relation("recherche", "Gabarit de recherche", "GET",
                 "Gabarit d'URI (RFC 6570) des paramètres de recherche de la collection des annonces.");
         relation("donneur", "Profil du donneur", "GET", "Profil public de la personne qui donne l'objet.");

@@ -3,6 +3,7 @@ package fr.isima.web.dons.web.annonce;
 import fr.isima.web.dons.config.ConfigurationCache;
 import fr.isima.web.dons.depot.VersionAnnonce;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
@@ -11,9 +12,11 @@ import fr.isima.web.dons.domaine.Zone;
 import fr.isima.web.dons.securite.Appelant;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.ServiceAnnonce;
+import fr.isima.web.dons.service.ServiceCategorie;
 import fr.isima.web.dons.service.ServiceFavori;
 import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.service.VersionAttendue;
+import fr.isima.web.dons.web.categorie.ArbreCategories;
 import fr.isima.web.dons.web.support.Conditionnel;
 import fr.isima.web.dons.web.support.LiensRecherche;
 import fr.isima.web.dons.web.support.PageDto;
@@ -88,13 +91,16 @@ public class ControleurAnnonce {
     private final ServiceAnnonce service;
     private final ServiceUtilisateur serviceUtilisateur;
     private final ServiceFavori serviceFavori;
+    private final ServiceCategorie serviceCategorie;
     private final AssembleurAnnonce assembleur;
 
     public ControleurAnnonce(ServiceAnnonce service, ServiceUtilisateur serviceUtilisateur,
-                             ServiceFavori serviceFavori, AssembleurAnnonce assembleur) {
+                             ServiceFavori serviceFavori, ServiceCategorie serviceCategorie,
+                             AssembleurAnnonce assembleur) {
         this.service = service;
         this.serviceUtilisateur = serviceUtilisateur;
         this.serviceFavori = serviceFavori;
+        this.serviceCategorie = serviceCategorie;
         this.assembleur = assembleur;
     }
 
@@ -113,7 +119,7 @@ public class ControleurAnnonce {
         Set<Long> favoris = favoris(page, appelant);
         MediaType media = TypesMedias.choisir(requete.getRequest(), PRODUITS_HAL);
         CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
-        if (Conditionnel.nonModifie(requete, etagCollection(page, media, moi, favoris, requete.getRequest()),
+        if (Conditionnel.nonModifie(requete, etagCollection(page, media, moi, favoris, requete.getRequest(), null),
                 Conditionnel.derniereModification(page, Annonce::getDateModification), cache)) {
             return null;
         }
@@ -249,8 +255,10 @@ public class ControleurAnnonce {
                                  @PageableDefault(size = 20) Pageable pagination,
                                  @AuthenticationPrincipal UtilisateurAuthentifie moi,
                                  Model modele, ServletWebRequest requete) {
+        // Sélecteur de catégorie des filtres : son contenu entre dans l'ETag de la page.
+        ArbreCategories categories = ArbreCategories.de(serviceCategorie.toutes());
         referentiels(modele).addAttribute("tri", tri).addAttribute("donneur", donneur)
-                .addAttribute("mesAnnonces", MOI.equals(donneur));
+                .addAttribute("mesAnnonces", MOI.equals(donneur)).addAttribute("categories", categories);
         if (erreurs.hasErrors()) {
             requete.getResponse().setStatus(HttpStatus.BAD_REQUEST.value());
             Conditionnel.cache(requete, ConfigurationCache.AUCUN);
@@ -260,7 +268,8 @@ public class ControleurAnnonce {
         Long appelant = Appelant.id(moi);
         Set<Long> favoris = favoris(page, appelant);
         CacheControl cache = ConfigurationCache.pourLecturePublique(moi != null);
-        if (Conditionnel.nonModifie(requete, etagCollection(page, MediaType.TEXT_HTML, moi, favoris, requete.getRequest()),
+        if (Conditionnel.nonModifie(requete,
+                etagCollection(page, MediaType.TEXT_HTML, moi, favoris, requete.getRequest(), categories),
                 Conditionnel.derniereModification(page, Annonce::getDateModification), cache)) {
             return null;
         }
@@ -292,6 +301,7 @@ public class ControleurAnnonce {
                 .addAttribute("estDonneur", estDonneur)
                 // ETag de la version affichée : renvoyé par les formulaires (_etag → If-Match)
                 .addAttribute("etag", etag)
+                .addAttribute("categorie", annonce.getCategorie().getNom())
                 .addAttribute("transitions", estDonneur ? transitionsProposees(annonce.getStatut()) : List.of())
                 .addAttribute("maxPhotos", Annonce.MAX_PHOTOS);
         return "annonce/detail";
@@ -302,6 +312,7 @@ public class ControleurAnnonce {
     public String nouvelleHtml(@AuthenticationPrincipal UtilisateurAuthentifie moi, Model modele,
                                ServletWebRequest requete) {
         FormulaireAnnonce formulaire = new FormulaireAnnonce();
+        formulaire.setCategorie(Categorie.ID_PAR_DEFAUT);
         Zone zone = serviceUtilisateur.parId(moi.getId()).getZoneDefaut();
         if (zone != null) {
             formulaire.setCodePostal(zone.getCodePostal());
@@ -387,14 +398,17 @@ public class ControleurAnnonce {
                 .addAttribute("tris", TriAnnonce.values());
     }
 
-    private static String vueFormulaire(Model modele, Long id, String etag) {
+    /** Le formulaire propose les catégories ouvertes, plus la catégorie actuelle de l'annonce. */
+    private String vueFormulaire(Model modele, Long id, String etag) {
+        Long actuelle = modele.getAttribute("formulaire") instanceof FormulaireAnnonce f ? f.getCategorie() : null;
         referentiels(modele).addAttribute("id", id).addAttribute("etag", etag)
-                .addAttribute("mode", id == null ? "creation" : "edition");
+                .addAttribute("mode", id == null ? "creation" : "edition")
+                .addAttribute("categories", ArbreCategories.de(serviceCategorie.toutes()).selectionnables(actuelle));
         return "annonce/formulaire";
     }
 
     /** Formulaire réaffiché avec ses erreurs : {@code 400}, sans perte de saisie. */
-    private static ModelAndView formulaireInvalide(Model modele, Long id, String etag) {
+    private ModelAndView formulaireInvalide(Model modele, Long id, String etag) {
         ModelAndView vue = new ModelAndView(vueFormulaire(modele, id, etag), modele.asMap());
         vue.setStatus(HttpStatus.BAD_REQUEST);
         return vue;
@@ -407,28 +421,38 @@ public class ControleurAnnonce {
      * authentifié est personnalisée (affordances du donneur, favori, pseudo…), son
      * ETag l'est donc aussi — y compris d'un utilisateur à l'autre sur un même
      * navigateur. Le jeton CSRF de la page HTML est ajouté par {@link Conditionnel}.
+     * La version de la catégorie y figure : la page HTML affiche son nom, qu'un
+     * administrateur peut changer sans que la version de l'annonce change.
      */
-    static String etag(Long id, long version, Long donneurId, MediaType media, Long appelantId, boolean enFavori) {
+    static String etag(Long id, long version, long categorieVersion, Long donneurId, MediaType media,
+                       Long appelantId, boolean enFavori) {
         String perspective = appelantId == null ? ""
                 : (appelantId.equals(donneurId) ? "-p" : "-u" + appelantId) + (enFavori ? "f" : "");
-        return Conditionnel.etagRessource(TYPE, id, version, Conditionnel.variante(media) + perspective);
+        return Conditionnel.etagRessource(TYPE, id, version,
+                Conditionnel.variante(media) + "-c" + categorieVersion + perspective);
     }
 
     static String etag(VersionAnnonce version, MediaType media, Long appelantId, boolean enFavori) {
-        return etag(version.id(), version.version(), version.donneurId(), media, appelantId, enFavori);
+        return etag(version.id(), version.version(), version.categorieVersion(), version.donneurId(), media,
+                appelantId, enFavori);
     }
 
     static String etag(Annonce annonce, MediaType media, Long appelantId, boolean enFavori) {
-        return etag(annonce.getId(), annonce.getVersion(), annonce.getDonneur().getId(), media, appelantId, enFavori);
+        return etag(annonce.getId(), annonce.getVersion(), annonce.getCategorie().getVersion(),
+                annonce.getDonneur().getId(), media, appelantId, enFavori);
     }
 
-    /** L'empreinte couvre aussi les favoris de l'appelant parmi la page (ils changent la représentation). */
+    /**
+     * L'empreinte couvre aussi les favoris de l'appelant parmi la page (ils changent la
+     * représentation) et, pour la page HTML, les catégories proposées par ses filtres.
+     */
     static String etagCollection(Page<Annonce> page, MediaType media, UtilisateurAuthentifie moi, Set<Long> favoris,
-                                 HttpServletRequest requete) {
+                                 HttpServletRequest requete, ArbreCategories categories) {
         String perspective = moi == null ? "anonyme"
                 : "u" + moi.getId() + "|favoris=" + favoris.stream().sorted().map(String::valueOf)
                         .collect(Collectors.joining(","));
-        return Conditionnel.etagCollection(page, media, Conditionnel.requeteNormalisee(requete) + "|" + perspective);
+        return Conditionnel.etagCollection(page, media, Conditionnel.requeteNormalisee(requete) + "|" + perspective
+                + (categories == null ? "" : "|categories=" + categories.empreinte()));
     }
 
     private Set<Long> favoris(Page<Annonce> page, Long appelantId) {

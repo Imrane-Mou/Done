@@ -44,7 +44,8 @@ class RequetesConditionnellesTest extends TestFonctionnelBase {
 
         String id = url.substring(url.lastIndexOf('/') + 1);
         assertThat(resultat.getResponse().getHeaders(HttpHeaders.ETAG))
-                .containsExactly("\"annonce-" + id + "-0-hal-" + EmpreinteDeploiement.valeur() + "\"");
+                // version de l'annonce, puis de sa catégorie (c0) ; empreinte du déploiement
+                .containsExactly("\"annonce-" + id + "-0-hal-c0-" + EmpreinteDeploiement.valeur() + "\"");
         assertThat(resultat.getResponse().getHeaders(HttpHeaders.CACHE_CONTROL)).hasSize(1);
         assertThat(resultat.getResponse().getHeaders(HttpHeaders.LAST_MODIFIED)).hasSize(1);
         assertThat(resultat.getResponse().getHeader(HttpHeaders.LAST_MODIFIED)).isNotBlank();
@@ -123,7 +124,7 @@ class RequetesConditionnellesTest extends TestFonctionnelBase {
         MvcResult resultat = mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
                 .andExpect(status().isOk()).andReturn();
 
-        assertThat(resultat.getResponse().getHeader(HttpHeaders.ETAG)).endsWith("-hal-p-" + EmpreinteDeploiement.valeur() + "\"");
+        assertThat(resultat.getResponse().getHeader(HttpHeaders.ETAG)).endsWith("-hal-c0-p-" + EmpreinteDeploiement.valeur() + "\"");
         assertThat(resultat.getResponse().getHeader(HttpHeaders.CACHE_CONTROL))
                 .contains("private").contains("no-cache").doesNotContain("public");
     }

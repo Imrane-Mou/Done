@@ -21,9 +21,12 @@ public abstract class TestFonctionnelSansTransaction extends TestFonctionnelBase
     /** Ordre compatible avec les clés étrangères ; les mots-clés de référence sont conservés. */
     private static final String[] TABLES = {
             "notification", "message", "conversation", "favori", "recherche_mot_cle", "recherche_etat",
-            "recherche_sauvegardee", "annonce_mot_cle", "photo_contenu", "photo", "annonce", "lot",
-            "utilisateur_role", "utilisateur"
+            "recherche_sauvegardee", "avis", "signalement", "blocage_utilisateur", "annonce_mot_cle",
+            "photo_contenu", "photo", "annonce", "lot", "utilisateur_role", "utilisateur"
     };
+
+    /** Les catégories de la migration V6 (identifiants 1 à 28) sont conservées. */
+    private static final long DERNIERE_CATEGORIE_DE_REFERENCE = 28;
 
     @Autowired
     protected JdbcTemplate jdbc;
@@ -49,5 +52,8 @@ public abstract class TestFonctionnelSansTransaction extends TestFonctionnelBase
         for (String table : TABLES) {
             jdbc.update("delete from " + table);
         }
+        // Catégories créées par un test : les sous-catégories d'abord (clé étrangère vers la parente).
+        jdbc.update("delete from categorie where categorie_parent_id > ?", DERNIERE_CATEGORIE_DE_REFERENCE);
+        jdbc.update("delete from categorie where id > ?", DERNIERE_CATEGORIE_DE_REFERENCE);
     }
 }

@@ -1,5 +1,6 @@
 package fr.isima.web.dons.securite;
 
+import fr.isima.web.dons.domaine.Role;
 import fr.isima.web.dons.domaine.Utilisateur;
 import org.springframework.security.core.CredentialsContainer;
 import org.springframework.security.core.GrantedAuthority;
@@ -50,6 +51,11 @@ public final class UtilisateurAuthentifie implements UserDetails, CredentialsCon
 
     public int getVersionCompte() {
         return versionCompte;
+    }
+
+    /** Rôle {@code ADMIN} : seulement pour adapter une représentation, les services revérifiant les droits en base. */
+    public boolean estAdministrateur() {
+        return autorites.contains(new SimpleGrantedAuthority("ROLE_" + Role.ADMIN.name()));
     }
 
     @Override

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+    Options d'un sélecteur de catégorie : une catégorie principale sans sous-catégorie est une
+    option simple ; les autres forment un groupe dont la première option désigne la catégorie
+    principale elle-même.
+-->
+
+<!-- Recherche : toute catégorie, une catégorie principale incluant ses sous-catégories. -->
+<th:block th:fragment="options-filtre(categories, selection)">
+    <option value="">Toutes les catégories</option>
+    <th:block th:each="branche : ${categories.branches}">
+        <option th:if="${branche.sousCategories.isEmpty()}" th:value="${branche.racine.id}"
+                th:text="${branche.racine.nom}" th:selected="${branche.racine.id == selection}">Divers</option>
+        <optgroup th:unless="${branche.sousCategories.isEmpty()}" th:label="${branche.racine.nom}">
+            <option th:value="${branche.racine.id}" th:text="|${branche.racine.nom} : tout|"
+                    th:selected="${branche.racine.id == selection}">Maison : tout</option>
+            <option th:each="sousCategorie : ${branche.sousCategories}" th:value="${sousCategorie.id}"
+                    th:text="${sousCategorie.nom}" th:selected="${sousCategorie.id == selection}">Meubles</option>
+        </optgroup>
+    </th:block>
+</th:block>
+
+<!-- Annonce : catégories ouvertes (et catégorie actuelle), une seule par annonce. -->
+<th:block th:fragment="options-annonce(categories, selection)">
+    <th:block th:each="branche : ${categories.branches}">
+        <option th:if="${branche.sousCategories.isEmpty()}" th:value="${branche.racine.id}"
+                th:text="${branche.racine.nom}" th:selected="${branche.racine.id == selection}">Divers</option>
+        <optgroup th:unless="${branche.sousCategories.isEmpty()}" th:label="${branche.racine.nom}">
+            <option th:if="${branche.racineProposee}" th:value="${branche.racine.id}"
+                    th:text="|${branche.racine.nom} (autre)|" th:selected="${branche.racine.id == selection}">Maison (autre)</option>
+            <option th:each="sousCategorie : ${branche.sousCategories}" th:value="${sousCategorie.id}"
+                    th:text="${sousCategorie.nom}" th:selected="${sousCategorie.id == selection}">Meubles</option>
+        </optgroup>
+    </th:block>
+</th:block>
+</body>
+</html>

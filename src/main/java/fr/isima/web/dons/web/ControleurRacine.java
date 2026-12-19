@@ -7,6 +7,7 @@ import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.ServiceAnnonce;
 import fr.isima.web.dons.web.annonce.AnnonceDto;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
+import fr.isima.web.dons.web.categorie.ControleurCategorie;
 import fr.isima.web.dons.web.annonce.TriAnnonce;
 import fr.isima.web.dons.web.jeton.ControleurJeton;
 import fr.isima.web.dons.web.lot.ControleurLot;
@@ -81,8 +82,9 @@ public class ControleurRacine {
         racine.add(moi == null ? annonces
                 : annonces.andAffordance(afford(methodOn(ControleurAnnonce.class).creer(null, null))));
         racine.add(Link.of(UriTemplate.of(base
-                + "/annonces{?texte,departement,codePostal,etats,motsCles,modeRemise,uniquementEnLot,page,size,tri}"),
+                + "/annonces{?texte,categorie,departement,codePostal,etats,motsCles,modeRemise,uniquementEnLot,page,size,tri}"),
                 "recherche"));
+        racine.add(linkTo(ControleurCategorie.class).withRel("categories"));
         racine.add(linkTo(ControleurLot.class).withRel("lots"));
         racine.add(linkTo(ControleurMotCle.class).withRel("mots-cles"));
         racine.add(linkTo(ControleurZone.class).withRel("zones"));

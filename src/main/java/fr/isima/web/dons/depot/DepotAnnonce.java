@@ -17,9 +17,10 @@ import java.util.Optional;
 
 public interface DepotAnnonce extends JpaRepository<Annonce, Long>, JpaSpecificationExecutor<Annonce> {
 
-    /** Validateurs d'une annonce (requête sur la clé primaire, sans jointure ni entité). */
+    /** Validateurs d'une annonce (requête sur la clé primaire, sans entité ; jointure sur la seule catégorie). */
     @Query("""
-            select new fr.isima.web.dons.depot.VersionAnnonce(a.id, a.version, a.dateModification, a.statut, a.donneur.id)
+            select new fr.isima.web.dons.depot.VersionAnnonce(a.id, a.version, a.dateModification, a.statut,
+                a.donneur.id, a.categorie.version)
             from Annonce a where a.id = :id
             """)
     Optional<VersionAnnonce> findVersionById(@Param("id") Long id);

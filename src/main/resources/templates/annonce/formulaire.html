@@ -33,6 +33,14 @@
         </div>
 
         <div class="champ">
+            <label for="categorie">Catégorie</label>
+            <select id="categorie" name="categorie" required th:classappend="${#fields.hasErrors('categorie')} ? 'invalide'">
+                <th:block th:replace="~{fragments/categories :: options-annonce(${categories}, ${formulaire.categorie})}"></th:block>
+            </select>
+            <p class="erreur" th:if="${#fields.hasErrors('categorie')}" th:errors="*{categorie}"></p>
+        </div>
+
+        <div class="champ">
             <label for="etat">État de l'objet</label>
             <select id="etat" th:field="*{etat}" required th:errorclass="invalide">
                 <option value="">— Choisir —</option>

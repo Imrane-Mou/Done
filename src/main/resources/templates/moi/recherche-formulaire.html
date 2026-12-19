@@ -66,6 +66,13 @@
         </div>
 
         <div class="champ">
+            <label for="categorie">Catégorie</label>
+            <select id="categorie" name="categorie">
+                <th:block th:replace="~{fragments/categories :: options-filtre(${categories}, ${formulaire.categorie})}"></th:block>
+            </select>
+        </div>
+
+        <div class="champ">
             <label for="uniquementEnLot">Lots</label>
             <select id="uniquementEnLot" name="uniquementEnLot">
                 <option value="">Annonces seules et lots</option>

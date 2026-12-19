@@ -30,12 +30,13 @@ public class ModificationRecherche {
     @Size(max = Annonce.MAX_MOTS_CLES)
     private Set<String> motsCles;
     private Boolean uniquementEnLot;
+    private Long categorie;
     private Boolean notificationsActivees;
 
     /** Vrai si au moins un critère est présent. */
     public boolean modifieCriteres() {
         return texte != null || codePostal != null || departement != null || etats != null || modeRemise != null
-                || motsCles != null || uniquementEnLot != null;
+                || motsCles != null || uniquementEnLot != null || categorie != null;
     }
 
     /** Critères actuels fusionnés avec les champs présents (un champ vide efface le critère). */
@@ -61,6 +62,9 @@ public class ModificationRecherche {
         }
         if (uniquementEnLot != null) {
             resultat.setUniquementEnLot(uniquementEnLot);
+        }
+        if (categorie != null) {
+            resultat.setCategorie(categorie);
         }
         return resultat;
     }
@@ -127,6 +131,14 @@ public class ModificationRecherche {
 
     public void setUniquementEnLot(Boolean uniquementEnLot) {
         this.uniquementEnLot = uniquementEnLot;
+    }
+
+    public Long getCategorie() {
+        return categorie;
+    }
+
+    public void setCategorie(Long categorie) {
+        this.categorie = categorie;
     }
 
     public Boolean getNotificationsActivees() {

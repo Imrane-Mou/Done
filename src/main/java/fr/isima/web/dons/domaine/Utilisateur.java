@@ -142,6 +142,11 @@ public class Utilisateur extends EntiteBase {
         roles.add(role);
     }
 
+    /** Administrateur : gère les catégories et traite les signalements. */
+    public boolean estAdministrateur() {
+        return roles.contains(Role.ADMIN);
+    }
+
     public String getPseudo() {
         return pseudo;
     }

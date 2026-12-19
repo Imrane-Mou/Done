@@ -57,6 +57,9 @@ class GestionnaireErreursTest extends TrancheWebBase {
 
     @MockitoBean
     private ServiceAnnonce service;
+
+    @MockitoBean
+    private fr.isima.web.dons.service.ServiceCategorie serviceCategorie;
     @MockitoBean
     private ServiceFavori serviceFavori;
     @MockitoBean

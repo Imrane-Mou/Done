@@ -43,6 +43,9 @@ public final class LiensRecherche {
         if (c.getUniquementEnLot() != null) {
             url.queryParam("uniquementEnLot", c.getUniquementEnLot());
         }
+        if (c.getCategorie() != null) {
+            url.queryParam("categorie", c.getCategorie());
+        }
         return url.build().encode().toUriString();
     }
 }
