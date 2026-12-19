@@ -35,12 +35,12 @@ des variables d'environnement changent.
 %% tikz: docs/rapport/diagrammes/architecture.tex | Architecture en couches et chemin d'une requête | 0.72
 flowchart TB
   C["Clients : navigateur (HTML) · SPA, mobile, CLI (HAL, HAL-FORMS, JSON)"] --> P["Reverse proxy nginx : TLS, X-Forwarded-*, répartition sans affinité"]
-  P --> F["Filtres : ForwardedHeaderFilter · FiltreVary · FiltreIfMatchFormulaire · _method<br/>Sécurité sans état : FiltreJeton (Bearer / cookie), CSRF par cookie"]
+  P --> F["Filtres : FiltreMandataire · FiltreVary · FiltreIfMatchFormulaire · _method<br/>Sécurité sans état : FiltreJeton (Bearer / cookie), CSRF par cookie"]
   F --> W["web/ : un contrôleur par ressource (HTML + HAL), assembleurs, Conditionnel, GestionnaireErreurs"]
-  W --> S["service/ : règles métier, autorisations, transactions, événements"]
+  W --> S["service/ : règles métier, autorisations, transactions, événements, notifications (fil dédié)"]
   S --> D["depot/ : Spring Data JPA, SpecificationsAnnonce"]
   D --> M["domaine/ : entités, invariants"]
-  M --> B[("H2 en mémoire (dev, tests) · PostgreSQL (prod)")]
+  M --> B[("H2 en mémoire (dev, tests) · PostgreSQL 17 (prod)")]
 ```
 
 | Besoin | Choix | Justification |
@@ -52,7 +52,7 @@ flowchart TB
 | Interface HTML | Thymeleaf, aucun JavaScript requis | rendu serveur, formulaires standard |
 | Clients programmatiques | Spring HATEOAS : HAL et HAL-FORMS | hypermédia normalisé sur les mêmes URL |
 | Sécurité | Spring Security, jeton HMAC-SHA256 | sans session : répartition de charge triviale |
-| Supervision | Actuator (`health`, `info`) | sondes *liveness* / *readiness* pour le répartiteur |
+| Supervision | Actuator (`health`, `info`, `metrics` réservé au rôle `ADMIN`), journaux JSON (ECS) en production | sondes *liveness* / *readiness* pour le répartiteur ; métriques et journaux lisibles par un collecteur |
 
 Le code est découpé en quatre couches à **dépendances strictement descendantes**
 (paquetage racine `fr.isima.web.dons`) :
@@ -62,7 +62,8 @@ Le code est découpé en quatre couches à **dépendances strictement descendant
 - `depot/` : dépôts Spring Data, `SpecificationsAnnonce` (seule implémentation du
   filtrage), projections légères (`VersionAnnonce`, `VersionPhoto`) ;
 - `service/` : transactions (`readOnly` par défaut), autorisations métier, événements
-  (`AnnoncePubliee`, `MessageEnvoye`) et notifications ;
+  (`AnnoncePubliee`, `MessageEnvoye`, `AnnonceReservee`) et notifications, produites après
+  validation par un fil dédié (§5) ;
 - `web/` : un sous-paquetage par ressource (`annonce`, `lot`, `moi`, `messagerie`,
   `utilisateur`, `jeton`, `reference`) et `support/` (validateurs HTTP, négociation,
   erreurs). S'y ajoutent `securite/` et `config/`.
@@ -95,7 +96,7 @@ erDiagram
 | Entité | Contenu | Contraintes notables |
 |:---------------|:------------------------------------------|:------------------------------------------|
 | `Utilisateur` | pseudo, email, hash BCrypt, zone par défaut, `notificationsActivees`, `versionCompte` | pseudo et email uniques ; le hash n'est jamais exposé |
-| `Annonce` | titre, description, état, statut, mode de remise, zone (`@Embeddable`), dates, donneur, lot | 0 à 10 mots-clés ; index sur statut/date, zone, état, donneur |
+| `Annonce` | titre, description, état, statut, mode de remise, zone (`@Embeddable`), dates, donneur, lot, bénéficiaire d'une réservation | 0 à 10 mots-clés ; index sur statut/date, zone, état, donneur, bénéficiaire |
 | `Lot` | titre, description, statut, donneur | toutes ses annonces ont le même donneur |
 | `MotCle` | libellé normalisé (minuscules, sans accent, `-`) | unique ; `MotCle.normaliser` utilisée partout |
 | `Photo` | format (JPEG, PNG, WebP), taille, date d'ajout ; octets dans `ContenuPhoto` (table `photo_contenu`) | 6 par annonce, 2 Mo ; immuable ; supprimée avec ses octets (`ON DELETE CASCADE`) |
@@ -137,6 +138,10 @@ les profils) :
 - `V2__donnees_reference.sql` : 33 mots-clés ;
 - `V3__photos.sql` : tables `photo` et `photo_contenu` (`BYTEA`, type natif de
   PostgreSQL, alias de `BINARY VARYING` pour H2) ;
+- `V4__reservation.sql` : bénéficiaire d'une réservation (`reservataire_id`, remis à
+  `NULL` si son compte disparaît) et type de notification `ANNONCE_RESERVEE` ;
+- `V5__conversations_des_lots_conservees.sql` : la suppression en cascade des
+  conversations d'un lot est remplacée par une clé étrangère simple ;
 - `db/migration-dev/V900__…` : jeu de démonstration (4 utilisateurs, 28 annonces,
   2 lots, recherches, conversation), et `V901__…` : 27 photos libres de Wikimedia
   Commons (crédits dans `db/demo-photos/CREDITS.md`), lues par la fonction
@@ -144,8 +149,11 @@ les profils) :
 
 H2 tourne en `MODE=PostgreSQL` pour que le même SQL passe des deux côtés.
 `CorrespondanceSchemaTest` démarre Hibernate en `ddl-auto=validate` sur le schéma
-Flyway, ce qui détecte toute divergence entre le mapping et le SQL. L'index plein
-texte GIN de PostgreSQL est prévu, commenté dans `V1`.
+Flyway, ce qui détecte toute divergence entre le mapping et le SQL. `PostgresqlTest`
+vérifie l'autre côté sur un vrai PostgreSQL 17, l'image de production, démarré par
+Testcontainers : les cinq migrations, le mapping (`ddl-auto=validate`), le parcours
+complet et la recherche (casse et accents ignorés, `%` et `_` cherchés tels quels).
+L'index plein texte GIN de PostgreSQL est prévu, commenté dans `V1`.
 
 # Conception REST
 
@@ -227,17 +235,22 @@ une et en ajouter une autre, sous une nouvelle URL.
 | `/conversations` | GET | HTML, HAL | mes conversations (`?annonce=`, `?lot=`) | 200, 401 |
 | `/conversations` | POST | HAL | ouvrir sur une annonce ou un lot | 201, 303, 403, 422 |
 | `/conversations/{id}` | GET | HTML, HAL | fil et messages | 200, 304, 404 |
+| `/conversations/{id}` | PATCH | — ← merge-patch | marquer lus les messages reçus (`{"lu": true}`), sans répondre | 204, 404, 412 |
 | `/conversations/{id}/messages` | GET, POST | HAL | lire, envoyer (notifie le destinataire) | 200, 201, 404, 422 |
 | `/` | GET | HTML, HAL | accueil, point d'entrée hypermédia | 200, 304 |
 | `/mots-cles`, `/zones` | GET | HAL | autocomplétion, zones utilisées | 200, 304 |
 | `/documentation/{rel}` | GET | HTML | documentation des relations (CURIE) | 200, 404 |
-| `/actuator/health/**` | GET | JSON | sondes du répartiteur | 200, 503 |
+| `/actuator/health/**`, `/actuator/info` | GET | JSON | sondes du répartiteur, version | 200, 503 |
+| `/actuator/metrics/**` | GET | JSON | métriques, rôle `ADMIN` | 200, 401, 403 |
 
 Côté navigateur, les écritures passent par des formulaires `POST` portant un champ
 `_method` (PUT, PATCH, DELETE) et se terminent par un `303 See Other`
 (*Post/Redirect/Get*). Le message de confirmation voyage dans l'URL
 (`?message=annonce-creee`) plutôt que dans un attribut *flash*, qui exigerait une
-session.
+session. Les actions irréversibles (retirer une annonce ou un lot, supprimer une photo ou
+une recherche, vider les notifications) demandent une confirmation sans script : le
+bouton ouvre un élément `<details>` qui contient le vrai formulaire. Enfin, `OPTIONS` est
+public : `200` et l'en-tête `Allow`, qui liste les méthodes de la ressource.
 
 ## Négociation de contenu
 
@@ -340,6 +353,11 @@ une transition) :
 | photo de plus de 2 Mo | 413 | `trop-volumineux` |
 | contenu qui n'est pas une image JPEG, PNG ou WebP | 415 | `photo-invalide` |
 
+Une valeur inconvertible (`?etats=FOO`, `/annonces/abc`) donne `400` avec un message en
+français (pour `etats` : le champ et ses valeurs possibles), sans nom de type Java ni
+annotation JPA. Un `If-Match` dont le numéro dépasse 18 chiffres ne désigne aucune
+version : `412`, et non une erreur `500`.
+
 Un navigateur reçoit le même diagnostic sous forme de page HTML
 (`GestionnaireErreursHtml`) : une seule logique, deux représentations. Un `401` HTML
 devient un `303` vers `/connexion`. Un `401` d'API porte `WWW-Authenticate: Bearer`,
@@ -347,6 +365,20 @@ jamais `Basic`, pour que le navigateur n'ouvre pas sa boîte de dialogue. Une UR
 qu'aucun contrôleur ne traite donne `404` à tous, connectés ou non : l'anonyme n'est
 pas invité à se connecter pour une page qui n'existe pas. Le refus par défaut ne
 change pas, seule la réponse au refus est choisie.
+
+## Sécurité
+
+| Risque | Protection | Preuve |
+|:----------------------|:-----------------------------------------------|:-------------------------|
+| vol du jeton par un script | cookie `jeton` `HttpOnly`, `SameSite=Strict`, `Secure` en production ; CSP `default-src 'self'` : aucun script en ligne ni d'un autre site | `AuthentificationTest`, `EnTetesSecuriteTest` |
+| requête forgée (CSRF) | jeton du cookie `XSRF-TOKEN` (`SameSite=Lax`) répété dans chaque formulaire ; les requêtes d'API (jeton `Bearer`, corps JSON) en sont exemptées | `AuthentificationTest`, `EnTetesSecuriteTest`, `PhotoTest` |
+| page dans un cadre, fuite d'URL | `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `nosniff` | `EnTetesSecuriteTest` |
+| en-têtes `X-Forwarded-*` falsifiés | appliqués pour un mandataire de confiance seulement (`FiltreMandataire`), retirés sinon ; nginx les pose tous lui-même | `FiltreMandataireTest`, `ReverseProxyTest` |
+| appel depuis un autre site | CORS désactivé par défaut ; ouvert aux seules origines configurées, jeton `Bearer` seulement, sans cookie | `CorsTest` |
+| ressource d'autrui | `404`, et non `403`, pour un brouillon, une recherche ou une conversation d'autrui : son existence n'est pas révélée | `AutorisationsTest`, `MessagerieTest` |
+| donnée personnelle | bénéficiaire d'une réservation montré au seul donneur et au bénéficiaire | `ReservationTest` |
+| exploitation | `health` et `info` publics ; `metrics` réservé au rôle `ADMIN`, rien d'autre d'exposé | `SupervisionTest` |
+| mots de passe | BCrypt (coût 12) ; 72 octets UTF-8 au plus, limite de BCrypt (`400` au-delà) ; essais limités | `InscriptionTest`, `LimitationConnexionsTest` |
 
 # Requêtes conditionnelles, cache et concurrence
 
@@ -359,6 +391,10 @@ version, variante, perspective, empreinte de déploiement.
 - La **perspective** l'est parce que les liens et les gabarits dépendent de
   l'appelant : `-p` pour le propriétaire, `-u{id}` pour un autre utilisateur, `f`
   si l'annonce est dans ses favoris.
+- Une **page HTML d'un utilisateur connecté** contient son jeton CSRF (formulaires),
+  renouvelé à la connexion : son ETag porte aussi l'empreinte de ce jeton (suffixe
+  `-c…`), et la page n'a pas de `Last-Modified`. Sans cela, un `304` après une
+  reconnexion réaffichait des formulaires refusés à l'envoi (`403`).
 - L'**empreinte de déploiement** (MD5 des classes, gabarits et ressources statiques,
   identique sur toutes les instances d'un même build) l'est parce qu'un déploiement
   peut changer la représentation sans changer les données. Sans elle, un navigateur
@@ -368,7 +404,8 @@ version, variante, perspective, empreinte de déploiement.
   ne dépendent pas de l'application, n'en ont pas (`"photo-12-0-jpg"`).
 - Les ressources composites (lot avec ses annonces, conversation avec ses messages)
   ajoutent une empreinte des couples `id:version` des enfants. Rattacher une annonce
-  modifie l'annonce, côté propriétaire de la relation, et non le lot.
+  modifie l'annonce, côté propriétaire de la relation, et non le lot. De même, l'ETag
+  et le `Last-Modified` d'un favori suivent l'annonce qu'il intègre.
 
 `Last-Modified` est la date de modification **tronquée à la seconde**, la précision
 d'une date HTTP ; sans cela, `If-Modified-Since` ne concorderait jamais.
@@ -433,12 +470,21 @@ jeton de concurrence pour les écritures.
 |:----------------|:-----------------------------------------------|:-------------------------|
 | Aucun état serveur | `STATELESS`, `NullRequestCache`, pas de *flash*, jeton signé, CSRF par cookie | `AbsenceEtatSessionTest` |
 | Aucun état disque | photos en base (`photo_contenu`), envois *multipart* gardés en mémoire (`file-size-threshold` au-dessus de la taille maximale), journaux sur `stdout` | `PhotoTest` |
-| Reverse proxy | `forward-headers-strategy: framework`, liens par `linkTo`, `context-path` et port configurables | `ReverseProxyTest` |
+| Reverse proxy | `X-Forwarded-*` appliqués pour un mandataire de confiance seulement (`FiltreMandataire`), liens par `linkTo`, `context-path` et port configurables | `ReverseProxyTest`, `FiltreMandataireTest` |
 | Cache en amont | §4 : `304`, `public`/`private`, `Vary` ; aucun cache local à invalider | `EnTetesCacheTest` |
-| Base de données | pool dimensionné par `BDD_POOL`, `open-in-view: false`, aucun verrou pessimiste | `EcrituresConditionnellesTest` |
+| Base de données | pool dimensionné par `BDD_POOL`, `open-in-view: false`, aucun verrou pessimiste ; testée sur PostgreSQL 17 | `EcrituresConditionnellesTest`, `PostgresqlTest` |
+| Travail hors requête | notifications et courriels produits après validation par un fil dédié ; file vidée à l'arrêt avant la fermeture de la base ; SMTP borné à 5 s | `NotificationsAsynchronesTest`, `ArretNotificationsTest` |
 | Réponses bornées | pagination obligatoire, `max-page-size: 100` | `PaginationTest` |
-| Exploitation | sondes `liveness`/`readiness`, arrêt `graceful`, compression, horloge UTC | `ProfilProductionTest` |
+| Exploitation | sondes `liveness`/`readiness`, arrêt `graceful`, compression, horloge UTC, métriques (rôle `ADMIN`), journaux JSON (ECS) | `ProfilProductionTest`, `SupervisionTest`, `JournauxProductionTest` |
 | Secrets | tout par variables d'environnement ; démarrage refusé en `prod` avec la clé de développement | `ProprietesApplicationTest` |
+
+**Notifications hors de la requête.** Publier, réserver ou écrire un message déclenche
+des notifications, et parfois des courriels. Ils sont produits après la validation de la
+transaction (`@TransactionalEventListener(AFTER_COMMIT)`), par un fil dédié : la réponse
+n'attend ni leur enregistrement ni le serveur SMTP. Ce fil est **unique** : la règle « au
+plus une notification non lue par conversation » n'est vérifiée qu'avant l'insertion,
+sans contrainte en base, et deux fils pourraient la violer ; il conserve aussi l'ordre des
+validations. À l'arrêt, la file est vidée avant la fermeture de la base (30 s au plus).
 
 ```mermaid
 %% tikz: docs/rapport/diagrammes/deploiement.tex | Déploiement : deux instances sans affinité derrière nginx | 0.56
@@ -459,17 +505,27 @@ upstream plateforme {                # ni ip_hash ni cookie « sticky »
     server instance-1:8080 max_fails=6 fail_timeout=5s;
     server instance-2:8080 max_fails=6 fail_timeout=5s;
 }
-location /dons/ {
-    proxy_pass http://plateforme/;   # le préfixe /dons est retiré…
-    proxy_set_header X-Forwarded-Prefix /dons;        # …et réintroduit par l'application
-    proxy_set_header X-Forwarded-Host   $http_host;   # hôte public : liens et Location justes
-    proxy_set_header X-Forwarded-Proto  $scheme;      # https derrière le terminateur TLS
-    client_max_body_size 3m;         # photos de 2 Mo (1 Mo par défaut)
-    proxy_cache dons;
-    proxy_cache_revalidate on;       # entrée expirée → GET conditionnel → 304 sans corps
-    proxy_cache_bypass $http_authorization $cookie_jeton;  # jamais de réponse personnalisée
-    proxy_no_cache     $http_authorization $cookie_jeton;  # dans le cache partagé
-    proxy_next_upstream error timeout http_502 http_503;   # requêtes idempotentes rejouées
+server {                             # hôte inconnu : connexion fermée sans réponse
+    listen 80 default_server;
+    return 444;
+}
+server {
+    server_name localhost 127.0.0.1; # noms publics du service
+    # Tous les X-Forwarded-* sont posés par nginx : ceux du client sont remplacés.
+    proxy_set_header X-Forwarded-Host   $http_host;    # hôte public : liens et Location justes
+    proxy_set_header X-Forwarded-Proto  $scheme;       # https derrière le terminateur TLS
+    proxy_set_header X-Forwarded-Prefix /dons;         # préfixe retiré par proxy_pass…
+    proxy_set_header X-Forwarded-For    $remote_addr;  # remplacé, et non complété
+    location /dons/ {
+        proxy_pass http://plateforme/;   # …et réintroduit par l'application
+        client_max_body_size 3m;         # photos de 2 Mo (1 Mo par défaut)
+        proxy_cache dons;
+        proxy_cache_key $scheme$http_host$request_uri;  # les liens dépendent de l'hôte
+        proxy_cache_revalidate on;       # entrée expirée → GET conditionnel → 304 sans corps
+        proxy_cache_bypass $http_authorization $cookie_jeton;  # jamais de réponse
+        proxy_no_cache     $http_authorization $cookie_jeton;  # personnalisée en cache
+        proxy_next_upstream error timeout http_502 http_503;   # idempotentes rejouées
+    }
 }
 ```
 
@@ -506,6 +562,22 @@ pendant 10 s. Le réglage actuel (`max_fails=6`, `fail_timeout=5s`, délai de 5 
 le défaut. Le goulot est `/moi` (non cacheable, accès à la base) : p50 de 66 ms contre
 5 ms pour les pages servies par le cache.
 
+**Après l'audit (§6)**, la même pile a été relancée pour vérifier les corrections de bout
+en bout, à travers nginx :
+
+| Constat | Résultat |
+|:----------------------------------------|:------------------------------------------------|
+| hôte inconnu (`Host: evil.example`) | connexion fermée sans réponse |
+| liens HAL | hôte et préfixe publics : `http://localhost:8080/dons/annonces` |
+| 12 connexions échouées, 12 `X-Forwarded-For` différents | `401` × 10 puis `429` × 2 : 5 échecs comptés par instance |
+| en-têtes d'une page | CSP, `Referrer-Policy: same-origin`, `nosniff`, `X-Frame-Options: DENY` ; cookie `XSRF-TOKEN` en `SameSite=Lax` |
+| pré-vol CORS depuis une autre origine | `403`, sans `Access-Control-Allow-Origin` |
+| `OPTIONS /dons/annonces` ; URL inconnue | `200`, `Allow: GET,HEAD,POST,OPTIONS` ; `404` |
+| `/actuator/metrics` | anonyme `401`, utilisateur `403`, `ADMIN` `200` sur les deux instances |
+| réservation pour une bénéficiaire | `200` en 0,046 s ; elle reçoit `ANNONCE_RESERVEE`, produite par le fil `notification-1` ; même `If-Match` rejoué : `412` ; `reservePour` absent pour un anonyme |
+| journaux des instances | 34 lignes sur 34 en JSON (ECS) |
+| arrêt d'une instance (`docker stop`) | arrêt gracieux, base fermée sans erreur |
+
 # Démarche suivie
 
 **Travail en binôme.** Le dépôt compte deux auteurs (`git shortlog`).
@@ -513,7 +585,7 @@ le défaut. Le goulot est `/moi` (non cacheable, accès à la base) : p50 de 66 
 | | Imrane MOUMAD | Ibrahim EL HAOURARI |
 |:--|:--------------------------------------|:--------------------------------------|
 | Socle | première ressource `/annonces` en TDD, historique `git`, fusion des deux branches dans `main` | architecture, domaine et migrations, sécurité sans état, API HAL / HAL-FORMS, requêtes conditionnelles et cache, interface HTML, photos, messagerie, tests fonctionnels, scripts, `docker-compose.prod.yml` et `nginx.conf`, première version de ce rapport |
-| Ajouts | intégration continue (GitHub Actions), notifications par courriel, client en ligne de commande, limitation des tentatives de connexion, réservation d'une annonce pour un bénéficiaire, vérification à deux instances, test de charge et réglage de nginx | |
+| Ajouts | intégration continue (GitHub Actions), notifications par courriel, client en ligne de commande, limitation des tentatives de connexion, réservation d'une annonce pour un bénéficiaire, vérification à deux instances, test de charge et réglage de nginx | audit de fin de projet et correction des vingt défauts relevés |
 
 Chaque ajout a été développé sur une branche dédiée, en commençant par les tests
 (rouge, puis vert), puis fusionné dans `main` avec un commit de fusion.
@@ -527,6 +599,22 @@ d'un `./mvnw verify` vert. Les tests sont écrits avec le code de chaque étape.
 commit corrige ensuite un défaut trouvé en rédigeant ce rapport (`detail` du
 `428`) et ajoute le test qui l'aurait détecté. Les photos des annonces ont été
 ajoutées après ces étapes.
+
+**Audit final.** Une relecture complète du code, des tests et de la pile de
+démonstration a relevé vingt défauts :
+
+- des erreurs `500` au lieu de `400` ou `412` (`If-Match` démesuré, mot de passe de
+  plus de 72 octets) ;
+- des failles : en-têtes `X-Forwarded-*` crus de tout client, ce qui contournait la
+  limitation des connexions et permettait d'empoisonner le cache de nginx ; aucune CSP ;
+- des fuites d'information : existence d'une conversation d'autrui, bénéficiaire d'une
+  réservation, détails techniques d'une erreur de conversion ;
+- des notifications produites avant la réponse ;
+- une supervision minimale, aucun test sur PostgreSQL, une documentation en retard.
+
+Les corrections ont été faites sur la branche `feature/audit-qualite`, en commits séparés
+qui contiennent chacun leurs tests (hormis le nettoyage du code et la documentation) ;
+chaque commit compile et passe ses tests.
 
 **Difficultés et arbitrages.**
 
@@ -568,16 +656,37 @@ ajoutées après ces étapes.
 - **Chargement paresseux du bénéficiaire.** Le test fonctionnel de la réservation a
   révélé que le bénéficiaire, chargé à la demande, n'était pas initialisé avant la
   fermeture de la session (`open-in-view: false`) : il l'est avec les autres associations.
+- **Ordre d'arrêt.** Une notification encore en file à l'arrêt doit être enregistrée
+  avant la fermeture de la base : l'exécuteur dépend donc explicitement de
+  l'`EntityManagerFactory` (`@DependsOn`), ce qui le fait arrêter en premier.
+  `ArretNotificationsTest` (cinq notifications en attente, toutes enregistrées) passe
+  aussi sans cette annotation, grâce à l'ordre actuel de création des beans :
+  l'annotation garantit l'ordre, le test ne suffit pas à le prouver.
+- **Un test vert pour une mauvaise raison.** Les propriétés passées à
+  `SpringApplicationBuilder.properties()` sont des valeurs par défaut, qu'écrasait
+  `application-test.yml` : le test d'arrêt s'exécutait en mode synchrone (54 s, sur le
+  port 8080) et ne prouvait rien. Elles sont désormais des arguments, et le test vérifie
+  d'abord qu'aucune notification n'existe avant l'arrêt.
+- **Journalisation configurée une fois par JVM.** Le test du format ECS passait seul et
+  échouait dans la suite complète : Logback, déjà initialisé par les contextes
+  précédents, n'était pas reconfiguré. Le test réinitialise la journalisation avant de
+  démarrer.
+- **ETag d'un favori.** En vérifiant les ETag pour l'audit, celui d'un favori s'est
+  révélé ne dépendre que du favori : modifier l'annonce intégrée (titre, statut)
+  laissait répondre `304` avec une représentation périmée.
 
 # Tests
 
 | Niveau | Outils | Classes | Tests |
 |:--------------------------------------|:-----------------------------------|------:|------:|
-| unitaires (`unitaire/`) | JUnit 5, Mockito, sans Spring | 23 | 237 |
-| dépôts (`depot/`) | `@DataJpaTest`, H2 + Flyway | 6 | 36 |
-| tranches web (`web/`) | `@WebMvcTest`, `@MockitoBean` | 4 | 51 |
-| fonctionnels (`fonctionnel/`) | `@SpringBootTest`, MockMvc, profil `test` | 29 | 231 |
-| **total** (`./mvnw verify`) | | **62** | **555** |
+| unitaires (`unitaire/`) | JUnit 5, Mockito, sans Spring | 25 | 252 |
+| dépôts (`depot/`) | `@DataJpaTest`, H2 + Flyway | 6 | 37 |
+| tranches web (`web/`) | `@WebMvcTest`, `@MockitoBean` | 4 | 52 |
+| fonctionnels (`fonctionnel/`) | `@SpringBootTest`, MockMvc, profil `test` ; Testcontainers (PostgreSQL 17) | 37 | 268 |
+| **total** (`./mvnw verify`) | | **72** | **609** |
+
+Sans Docker, les 3 tests de `PostgresqlTest` sont ignorés (`Skipped: 3`) et le build
+reste vert ; la CI GitHub, où Docker est disponible, les exécute.
 
 Traçabilité condensée :
 
@@ -595,10 +704,15 @@ Traçabilité condensée :
 | limitation des connexions | `LimiteurConnexionsTest`, `LimitationConnexionsTest` |
 | réservation pour un bénéficiaire | `ReservationAnnonceTest`, `ReservationTest`, `ServiceNotificationTest` |
 | client en ligne de commande | `ClientDonsTest`, `CliTest`, `ClientCliBoutEnBoutTest` |
+| notifications hors de la requête, arrêt propre | `NotificationsAsynchronesTest`, `ArretNotificationsTest`, `ConfigurationNotificationsTest` |
+| supervision (métriques, journaux) | `SupervisionTest`, `JournauxProductionTest` |
+| PostgreSQL de production | `PostgresqlTest` |
+| mandataire de confiance, en-têtes de sécurité, CORS | `FiltreMandataireTest`, `EnTetesSecuriteTest`, `CorsTest` |
+| confirmation des actions irréversibles | `ConfirmationsTest` |
 
-**Couverture** (JaCoCo, rapport dans `target/site/jacoco`) : 93,5 % des lignes et
-79,3 % des branches. `./mvnw verify` échoue si un paquetage `service*` ou `web*`
-descend sous 80 % des lignes ; le plus bas est `web.lot`, à 82,8 %.
+**Couverture** (JaCoCo, rapport dans `target/site/jacoco`) : 93,8 % des lignes et
+79,5 % des branches. `./mvnw verify` échoue si un paquetage `service*` ou `web*`
+descend sous 80 % des lignes ; le plus bas est `web.lot`, à 83,1 %.
 
 # Limites et évolutions
 
@@ -610,23 +724,34 @@ descend sous 80 % des lignes ; le plus bas est `web.lot`, à 82,8 %.
 - **Limitation des connexions** : 5 échecs en 10 minutes verrouillent un couple pseudo +
   adresse pendant 5 minutes (`429` et `Retry-After`). Les compteurs sont en mémoire et
   propres à chaque instance : avec N instances, un attaquant dispose de N fois plus
-  d'essais (un compteur partagé, par exemple dans Redis, serait la suite logique).
-  Derrière nginx, l'adresse vue est celle du proxy tant que `X-Forwarded-For` n'est pas
-  pris en compte pour l'adresse distante. Une attaque répartie sur de nombreuses
-  adresses n'est pas arrêtée par cette seule protection.
+  d'essais (un compteur partagé, par exemple dans Redis, serait la suite logique) :
+  sur la pile de démonstration, 10 échecs passent avant le premier `429`. Derrière
+  nginx, l'adresse comptée est bien celle du client (§3.4). Une attaque répartie sur de
+  nombreuses adresses n'est pas arrêtée par cette seule protection.
 - **Réservation** : `PATCH /annonces/{id}` avec `{"statut":"RESERVEE","reservePour":"pseudo"}`
   réserve l'annonce pour un bénéficiaire, qui reçoit une notification (et un courriel si
-  l'envoi est actif). Le pseudo du bénéficiaire apparaît dans la représentation publique
-  de l'annonce. Il n'y a ni acceptation par le bénéficiaire, ni expiration de la
+  l'envoi est actif). Le pseudo du bénéficiaire n'est montré qu'au donneur et au
+  bénéficiaire. Il n'y a ni acceptation par le bénéficiaire, ni expiration de la
   réservation, ni file d'attente.
 - **Client en ligne de commande** : il couvre la recherche, la connexion et la
   publication ; les favoris, les messages et les notifications restent à ajouter.
 - **Courriels** : `ExpediteurEmail` (Spring Mail, texte brut, lien absolu vers la ressource)
   est activé par `app.notifications.email.actif` ; par défaut, `ExpediteurJournal` se
-  contente de journaliser. L'envoi a lieu dans la transaction de notification : une panne
-  SMTP est journalisée sans l'annuler. À plus grande échelle, il faudrait l'envoyer de
-  façon asynchrone après validation (file de messages ou outbox) avec reprises, pour ne
-  pas retenir une connexion à la base pendant l'appel au serveur de courrier.
+  contente de journaliser. Notifications et courriels partent d'un fil dédié, après la
+  réponse (§5) ; une panne SMTP est journalisée sans rien annuler. Restent trois limites.
+  La file est en mémoire : une notification en attente est perdue si l'instance s'arrête
+  brutalement (le rattrapage ne rejoue que les recherches sauvegardées). Un courriel en
+  échec n'est pas renvoyé. Le fil étant unique, un serveur SMTP qui ne répond plus
+  retarde d'autant les notifications suivantes. Une table *outbox*, lue par une tâche
+  planifiée avec reprises, réglerait les trois.
+- **Jeton CSRF dans une URL** : le formulaire d'envoi de photo porte son jeton CSRF dans
+  l'URL, pour qu'un fichier trop gros reçoive `413` et non `403` (le corps n'est pas lu).
+  Le jeton peut donc figurer dans les journaux d'accès. Le risque est faible :
+  `Referrer-Policy: same-origin` l'empêche de partir vers un autre site, le cookie de
+  jeton (`SameSite=Strict`) n'accompagne aucune requête venue d'ailleurs, et le jeton
+  CSRF change à chaque connexion.
+- **Supervision** : les métriques se lisent en JSON sur l'actuator, sans export
+  Prometheus ni tableau de bord ; le rôle `ADMIN` ne s'attribue qu'en base.
 - **Temps réel** : flux SSE sur `/moi/notifications/flux`.
 - **Modération** : signalement, modération, évaluation des donneurs.
 - **Recherche plein texte** : index GIN `to_tsvector` sous PostgreSQL (déjà rédigé,

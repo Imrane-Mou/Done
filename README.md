@@ -31,7 +31,7 @@ plusieurs instances.
 | Java (cible de compilation) | 21 (`maven.compiler.release=21`) — testé sur JDK 25 |
 | Maven (via le wrapper `mvnw`) | 3.9.16 |
 | Base de développement / tests | H2 2.3 en mémoire, `MODE=PostgreSQL` |
-| Base de production | PostgreSQL (pilote et Flyway fournis) |
+| Base de production | PostgreSQL 17 (pilote et Flyway fournis ; testé sur un vrai PostgreSQL, cf. [Tests](#tests)) |
 
 > start.spring.io ne propose plus que Spring Boot 4.x : le squelette 3.x a été écrit
 > à la main (parent `spring-boot-starter-parent:3.5.16`), le wrapper généré par
@@ -40,7 +40,9 @@ plusieurs instances.
 ## Prérequis
 
 **Un JDK 21 ou plus récent, et rien d'autre** : le wrapper `mvnw` télécharge Maven,
-la base H2 est embarquée, le serveur web (Tomcat) est inclus dans le jar.
+la base H2 est embarquée, le serveur web (Tomcat) est inclus dans le jar. Docker est
+facultatif : il sert aux tests sur un vrai PostgreSQL (ignorés sans lui) et à la
+démonstration à deux instances derrière nginx.
 
 ## Démarrage
 
@@ -78,6 +80,7 @@ Tous ont le mot de passe **`motdepasse`**.
 | `/documentation` | documentation des relations (`curies`) et des types d'erreur |
 | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | sondes du répartiteur |
 | `/actuator/info` | nom et version de l'application |
+| `/actuator/metrics` | métriques (mémoire, requêtes HTTP, pool de connexions…), rôle `ADMIN` seulement |
 | `/h2-console` | console H2 (profil `dev` seulement ; JDBC URL `jdbc:h2:mem:dons`, utilisateur `sa`) |
 
 ---
@@ -170,6 +173,10 @@ curl -s -H "Authorization: Bearer $JETON" -H 'Accept: application/json' 'http://
 # Ouvrir une conversation (201 ; 303 si elle existe déjà) puis écrire
 curl -i -X POST -H "Authorization: Bearer $JETON" -H 'Content-Type: application/json' \
      -d '{"annonceId":14}' http://localhost:8080/conversations
+
+# Marquer lus les messages reçus d'une conversation, sans répondre (204)
+curl -i -X PATCH -H "Authorization: Bearer $JETON" -H 'Content-Type: application/merge-patch+json' \
+     -d '{"lu":true}' http://localhost:8080/conversations/1
 ```
 
 ### Photos des annonces
@@ -249,6 +256,18 @@ d'environnement :
 | `APP_NOTIFICATIONS_EMAIL_EXPEDITEUR`, `APP_NOTIFICATIONS_EMAIL_URL_BASE` | adresse d'expédition et adresse publique de l'application (liens du courriel) — obligatoires si le courriel est actif |
 | `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`, `SPRING_MAIL_PASSWORD` | serveur SMTP (propriétés standard `spring.mail.*`) |
 | `APP_SECURITE_CONNEXIONS_MAX_ECHECS`, `..._FENETRE`, `..._BLOCAGE` | limitation des connexions : échecs tolérés (5), fenêtre de comptage (`PT10M`), durée de verrouillage (`PT5M`) |
+| `APP_PROXY_ADRESSES_DE_CONFIANCE` | mandataires (adresses ou réseaux CIDR) dont les en-têtes `X-Forwarded-*` sont appliqués ; ceux de tout autre client sont retirés (défaut : boucle locale et réseaux privés) |
+| `APP_CORS_ORIGINES_AUTORISEES` | origines d'un client web servi ailleurs (`https://app.exemple.fr`), jeton `Bearer` seulement ; vide par défaut : CORS désactivé |
+| `APP_NOTIFICATIONS_ASYNCHRONES` | `true` par défaut : notifications et courriels hors du fil de la requête ; `false` : dans le fil |
+
+Exemple, avec un PostgreSQL local :
+
+```bash
+createdb dons
+export SPRING_PROFILES_ACTIVE=prod BDD_URL=jdbc:postgresql://localhost:5432/dons \
+       BDD_UTILISATEUR=dons BDD_MOTDEPASSE=secret CLE_SECRETE="$(openssl rand -base64 48)"
+java -jar target/plateforme-dons.jar
+```
 
 ### Réserver une annonce pour quelqu'un
 
@@ -285,12 +304,37 @@ La règle s'applique à `POST /jetons` **et** à HTTP Basic (tous deux vérifien
 - un succès remet le compteur à zéro ; les pseudos inconnus sont comptés comme les autres
   (la réponse ne révèle donc pas si un compte existe).
 
+Derrière le reverse proxy, l'adresse comptée est celle du client, lue dans `X-Forwarded-For`,
+mais seulement si la requête vient d'un mandataire de confiance (`APP_PROXY_ADRESSES_DE_CONFIANCE`) ;
+nginx remplace l'en-tête envoyé par le client au lieu de le compléter. Un client ne peut donc
+pas changer d'adresse à chaque essai : sur la pile à deux instances, 12 essais portant 12
+`X-Forwarded-For` différents donnent `429` dès le 11e (5 échecs comptés par instance).
+
 Limites assumées : les compteurs sont **en mémoire et propres à chaque instance** (avec N instances
 derrière le répartiteur, un attaquant dispose de N fois plus d'essais ; un compteur partagé,
-par exemple dans Redis, serait la suite logique) ; derrière un reverse-proxy, l'adresse vue est
-celle du proxy tant que les en-têtes `X-Forwarded-For` ne sont pas pris en compte
-(`server.forward-headers-strategy`) ; un attaquant répartissant ses essais sur de nombreuses
-adresses n'est pas arrêté par cette seule protection.
+par exemple dans Redis, serait la suite logique) ; un attaquant qui dispose réellement de
+nombreuses adresses n'est pas arrêté par cette seule protection.
+
+### Supervision
+
+| Point d'accès | Accès | Contenu |
+|---|---|---|
+| `/actuator/health`, `.../liveness`, `.../readiness` | public | sondes du répartiteur, sans détail |
+| `/actuator/info` | public | nom et version |
+| `/actuator/metrics`, `/actuator/metrics/{nom}` | rôle `ADMIN` | mémoire, requêtes HTTP (`http.server.requests`), pool HikariCP… |
+
+Aucun autre point d'accès n'est exposé (`env`, `beans`, `heapdump`… donnent `404`). Derrière
+nginx, `/dons/actuator/` n'est en outre accessible que depuis le réseau interne. Le rôle
+`ADMIN` ne s'attribue qu'en base (en profil `dev`, depuis la console H2) ; il vaut dès la
+requête suivante, sans reconnexion :
+
+```sql
+INSERT INTO utilisateur_role (utilisateur_id, role) SELECT id, 'ADMIN' FROM utilisateur WHERE pseudo = 'marie';
+```
+
+En profil `prod`, les journaux sont écrits en JSON, une ligne par événement, au format ECS
+(Elastic Common Schema) : un collecteur (Elasticsearch, Loki, Graylog…) les lit sans
+expression régulière.
 
 ### Vérification de la répartition de charge et test de charge
 
@@ -332,21 +376,21 @@ répartition par instance et statuts du cache.
 ### Notifications par courriel
 
 Chaque notification (nouvelle annonce correspondant à une recherche sauvegardée, nouveau
-message) est **toujours enregistrée** et consultable sur `/moi/notifications`. Avec
+message, réservation) est **toujours enregistrée** et consultable sur `/moi/notifications`. Avec
 `APP_NOTIFICATIONS_EMAIL_ACTIF=true`, un courriel en texte brut est en plus envoyé au
 destinataire, avec un lien vers l'annonce ou la conversation. L'interrupteur de
 notifications du compte et celui de la recherche restent respectés.
 
+Notifications et courriels sont produits **hors du fil de la requête**, une fois sa
+transaction validée, par un fil dédié : la requête n'attend ni l'enregistrement des
+notifications ni l'envoi des courriels, et un serveur SMTP lent ne la retarde plus
+(connexion, lecture et écriture bornées à 5 s). Les notifications sont traitées une à une,
+dans l'ordre des validations ; à l'arrêt d'une instance, celles qui attendent encore sont
+enregistrées avant la fermeture de la base (30 s au plus).
+
 Une panne du serveur SMTP est journalisée mais n'annule ni la publication ni la
 notification. L'application refuse de démarrer si le courriel est actif sans adresse
 d'expédition, sans adresse publique ou sans serveur SMTP.
-
-```bash
-createdb dons
-export SPRING_PROFILES_ACTIVE=prod BDD_URL=jdbc:postgresql://localhost:5432/dons \
-       BDD_UTILISATEUR=dons BDD_MOTDEPASSE=secret CLE_SECRETE="$(openssl rand -base64 48)"
-java -jar target/plateforme-dons.jar
-```
 
 ### Démonstration : 2 instances derrière nginx
 
@@ -361,24 +405,32 @@ docker compose -f docker-compose.prod.yml up
 **nginx** (`deploiement/nginx.conf`, commenté) : répartition sans affinité de session,
 en-têtes `X-Forwarded-*` (hôte, schéma, préfixe `/dons`), cache partagé qui respecte
 les en-têtes de l'application et n'est jamais utilisé pour une requête authentifiée.
+nginx pose lui-même tous les en-têtes `X-Forwarded-*` (il remplace ceux du client) et ferme
+sans réponse la connexion d'un hôte inconnu ; les instances n'appliquent ces en-têtes que
+pour un mandataire de confiance. Le rapport détaille les vérifications faites sur cette pile.
 
 ---
 
 ## Tests
 
 ```bash
-./scripts/test.sh      # 450 tests ; rapport de couverture : target/site/jacoco/index.html
+./scripts/test.sh      # 609 tests ; rapport de couverture : target/site/jacoco/index.html
 ```
+
+Sans Docker, les 3 tests de `PostgresqlTest` sont signalés comme ignorés (*skipped*), pas
+en échec (Testcontainers journalise alors `Could not find a valid Docker environment`, ce qui
+est attendu) ; la CI GitHub, qui dispose de Docker, les exécute.
 
 | Niveau | Paquetage | Exemples |
 |---|---|---|
 | Unitaires (sans Spring) | `unitaire/` | jeton HMAC, ETag, normalisation des mots-clés, zones, services (Mockito) |
 | Dépôts (`@DataJpaTest`) | `depot/` | un test par critère de recherche, contraintes SQL, schéma validé contre Flyway |
 | Tranches web (`@WebMvcTest`) | `web/` | représentations HAL/HTML, affordances selon les droits, négociation, erreurs |
-| Fonctionnels (`@SpringBootTest`) | `fonctionnel/` | parcours complet, requêtes et écritures conditionnelles (dont 409 concurrent), cache, autorisations, absence de session, reverse proxy, hypermédia |
+| Fonctionnels (`@SpringBootTest`) | `fonctionnel/` | parcours complet, requêtes et écritures conditionnelles (dont 409 concurrent), cache, autorisations, absence de session, reverse proxy, en-têtes de sécurité, CORS, hypermédia, notifications asynchrones et arrêt, supervision |
+| Sur un vrai PostgreSQL (Testcontainers) | `fonctionnel/PostgresqlTest` | parcours complet, migrations et recherche (casse, accents, jokers) sur PostgreSQL 17, l'image de `docker-compose.prod.yml` |
 
-Couverture des lignes : **93 %** au total ; le seuil de **80 %** est vérifié par
-`verify` sur chaque paquetage `service` et `web`.
+Couverture : **93,8 %** des lignes et 79,5 % des branches ; le seuil de **80 %** des lignes
+est vérifié par `verify` sur chaque paquetage `service` et `web`.
 
 ---
 
@@ -393,7 +445,8 @@ src/main/java/fr/isima/web/dons/
 ├── securite/    jeton signé HMAC-SHA256, filtre, point d'entrée et refus négociés
 └── web/         un contrôleur par ressource (HTML + HAL), assembleurs, erreurs RFC 9457
 src/main/resources/
-├── db/migration/          V1 schéma, V2 mots-clés, V3 photos (tous profils)
+├── db/migration/          V1 schéma, V2 mots-clés, V3 photos, V4 réservation,
+│                          V5 conversations des lots conservées (tous profils)
 ├── db/migration-dev/      V900 jeu de démonstration, V901 ses photos (profil dev)
 ├── db/demo-photos/        photos du jeu de démonstration et leurs crédits
 └── templates/, static/    vues Thymeleaf, une feuille de style
