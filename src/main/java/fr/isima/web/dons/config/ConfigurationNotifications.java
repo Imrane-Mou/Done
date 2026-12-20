@@ -29,9 +29,10 @@ public class ConfigurationNotifications {
      * diffusion dans le fil de la requête, comme le supposent les tests qui lisent ses effets aussitôt.
      * <p>
      * <b>Un seul fil</b> : les notifications sont traitées une à une, dans l'ordre des
-     * validations, avec une seule connexion à la base. Deux messages rapprochés d'une même
-     * conversation ne peuvent donc pas créer chacun une notification non lue (« au plus une
-     * non lue par conversation » n'est vérifié qu'avant l'insertion, sans contrainte en base).
+     * validations, avec une seule connexion à la base. La règle « au plus une notification
+     * non lue par conversation » n'en dépend pas : la contrainte d'unicité de la migration V7
+     * la garantit aussi entre deux instances, et la notification refusée est abandonnée sans
+     * erreur ({@code ServiceNotification#surMessageEnvoye}).
      * <p>
      * À l'arrêt, la file est vidée (30 s au plus) <b>avant</b> la fermeture de
      * l'{@code EntityManagerFactory} et de la source de données dont les tâches ont besoin
