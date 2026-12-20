@@ -9,7 +9,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import jakarta.validation.Valid;
@@ -90,7 +89,12 @@ public class Utilisateur extends EntiteBase {
     @Column(nullable = false)
     private boolean actif = true;
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    /**
+     * Chargés à la demande : afficher le donneur d'une annonce ou l'auteur d'un message n'a
+     * pas besoin de ses rôles. L'authentification les charge avec le compte
+     * ({@code DepotUtilisateur.findAvecRolesByPseudo}).
+     */
+    @ElementCollection
     @CollectionTable(name = "utilisateur_role", joinColumns = @JoinColumn(name = "utilisateur_id"))
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)

@@ -19,7 +19,7 @@ public class ServiceDetailsUtilisateur implements UserDetailsService {
 
     @Override
     public UtilisateurAuthentifie loadUserByUsername(String pseudo) {
-        return depot.findByPseudo(pseudo)
+        return depot.findAvecRolesByPseudo(pseudo)
                 .map(UtilisateurAuthentifie::depuis)
                 .orElseThrow(() -> new UsernameNotFoundException("Compte inconnu"));
     }
