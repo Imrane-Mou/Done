@@ -188,6 +188,12 @@ details.confirmation > summary { list-style: none; }
 details.confirmation > summary::-webkit-details-marker { display: none; }
 details.confirmation[open] > summary { transform: translate(3px, 3px); box-shadow: none; }
 details.confirmation > form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .6rem; }
+/* Signalement : un vrai formulaire (champs empilés) dans un cadre, pas une simple confirmation. */
+details.signalement[open] { flex-basis: 100%; }
+details.signalement > form { display: grid; gap: var(--espace); max-width: 32rem; margin-top: .8rem; padding: 1.2rem; background: var(--surface); border: var(--epais) solid var(--bordure); border-radius: var(--rayon); box-shadow: var(--ombre); }
+details.signalement > form .champ { margin: 0; }
+details.signalement > form .carte-meta { margin: 0; text-transform: none; font-family: var(--police-texte); font-size: .85rem; letter-spacing: 0; }
+details.signalement > form .bouton { justify-self: start; }
 
 /* ----------------------------------------------------------- messages */
 .message, .erreurs { padding: .8rem 1rem; border: var(--epais) solid var(--bordure); border-radius: var(--rayon); margin-block: 0 var(--espace); box-shadow: var(--ombre); font-weight: 600; }
