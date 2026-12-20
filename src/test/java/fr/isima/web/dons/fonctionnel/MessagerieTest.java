@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -145,6 +146,35 @@ class MessagerieTest extends TestFonctionnelSansTransaction {
         mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie")))
                 .andExpect(jsonPath("$._embedded.messages", hasSize(2)))
                 .andExpect(jsonPath("$._embedded.messages[*].lu", everyItem(is(true))));
+    }
+
+    /** L'auteur d'un message voit quand il a été lu (HAL et HTML) ; le destinataire n'a rien de tel sur les siens. */
+    @Test
+    void accuseDeLecture_dateDeLectureVisibleDeLAuteur() throws Exception {
+        String url = ouvrir("lucie", "{\"annonceId\":" + annonceId + "}", 201);
+        String message = envoyer(url, "lucie", "Bonjour");
+        Cookie lucie = new Cookie("jeton", jetonPour("lucie"));
+
+        mvc.perform(get(message).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie")))
+                .andExpect(jsonPath("$.lu").value(false))
+                .andExpect(jsonPath("$.dateLecture").doesNotExist());
+        mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(lucie))
+                .andExpect(content().string(not(containsString("class=\"lecture\""))));
+
+        Instant avant = Instant.now();
+        mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .contentType("application/merge-patch+json").content("{\"lu\":true}"))
+                .andExpect(status().isNoContent());
+
+        String dateLecture = JsonPath.read(mvc.perform(get(message).accept(HAL)
+                        .header(HttpHeaders.AUTHORIZATION, bearer("lucie")))
+                .andExpect(jsonPath("$.lu").value(true))
+                .andReturn().getResponse().getContentAsString(), "$.dateLecture");
+        assertThat(Instant.parse(dateLecture)).isBetween(avant.minusSeconds(1), Instant.now());
+        mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(lucie))
+                .andExpect(content().string(containsString("lu le <time")));
+        mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(new Cookie("jeton", jetonPour("marie"))))
+                .andExpect(content().string(not(containsString("class=\"lecture\""))));
     }
 
     /** {@code If-Match} facultatif (marquer lu n'écrase aucune donnée), mais vérifié s'il est présent. */

@@ -30,6 +30,12 @@
             <p class="carte-meta">
                 <strong th:text="${message.deMoi} ? 'Vous' : ${message.auteurNomAffichage}">Marie</strong> ·
                 <time th:datetime="${message.dateEnvoi}" th:text="${@dates.jourHeure(message.dateEnvoi)}">1 janvier</time>
+                <!-- Accusé de lecture, pour l'auteur du message. -->
+                <th:block th:if="${message.deMoi and message.lu}"> ·
+                    <span class="lecture" th:if="${message.dateLecture == null}">lu</span>
+                    <span class="lecture" th:if="${message.dateLecture != null}">lu le <time th:datetime="${message.dateLecture}"
+                            th:text="${@dates.jourHeure(message.dateLecture)}">1 janvier</time></span>
+                </th:block>
             </p>
             <p class="contenu-message" th:text="${message.contenu}">Bonjour</p>
         </li>
