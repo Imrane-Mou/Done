@@ -1,9 +1,11 @@
 package fr.isima.web.dons.service;
 
+import fr.isima.web.dons.depot.DepotCategorie;
 import fr.isima.web.dons.depot.DepotRechercheSauvegardee;
 import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.RechercheSauvegardee;
+import fr.isima.web.dons.domaine.RegleMetierException;
 import fr.isima.web.dons.domaine.Utilisateur;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -24,11 +26,14 @@ public class ServiceRecherche {
 
     private final DepotRechercheSauvegardee depot;
     private final DepotUtilisateur depotUtilisateur;
+    private final DepotCategorie depotCategorie;
     private final Clock horloge;
 
-    public ServiceRecherche(DepotRechercheSauvegardee depot, DepotUtilisateur depotUtilisateur, Clock horloge) {
+    public ServiceRecherche(DepotRechercheSauvegardee depot, DepotUtilisateur depotUtilisateur,
+                            DepotCategorie depotCategorie, Clock horloge) {
         this.depot = depot;
         this.depotUtilisateur = depotUtilisateur;
+        this.depotCategorie = depotCategorie;
         this.horloge = horloge;
     }
 
@@ -52,6 +57,7 @@ public class ServiceRecherche {
         if (depot.existsByProprietaireIdAndNom(proprietaireId, nom.strip())) {
             throw new DoublonException("nom", "Vous avez déjà une recherche nommée « " + nom.strip() + " »");
         }
+        verifierCategorie(criteres);
         Utilisateur proprietaire = depotUtilisateur.findById(proprietaireId)
                 .orElseThrow(() -> RessourceIntrouvableException.de("Utilisateur", proprietaireId));
         RechercheSauvegardee recherche = new RechercheSauvegardee(proprietaire, nom, criteres, Instant.now(horloge));
@@ -65,6 +71,7 @@ public class ServiceRecherche {
                                           CritereRecherche criteres, boolean notificationsActivees) {
         RechercheSauvegardee recherche = modifiable(id, appelantId, attendue);
         verifierNomLibre(recherche, nom);
+        verifierCategorie(criteres);
         recherche.modifier(nom, criteres);
         recherche.activerNotifications(notificationsActivees);
         return charger(depot.saveAndFlush(recherche));
@@ -78,6 +85,7 @@ public class ServiceRecherche {
         if (nom != null) {
             verifierNomLibre(recherche, nom);
         }
+        verifierCategorie(criteres);
         recherche.modifier(nom, criteres);
         if (notificationsActivees != null) {
             recherche.activerNotifications(notificationsActivees);
@@ -100,6 +108,13 @@ public class ServiceRecherche {
         if (!nom.strip().equals(recherche.getNom())
                 && depot.existsByProprietaireIdAndNom(recherche.getProprietaire().getId(), nom.strip())) {
             throw new DoublonException("nom", "Vous avez déjà une recherche nommée « " + nom.strip() + " »");
+        }
+    }
+
+    /** Une catégorie inexistante est une erreur de l'appelant ({@code 422}), pas un conflit. */
+    private void verifierCategorie(CritereRecherche criteres) {
+        if (criteres != null && criteres.getCategorie() != null && !depotCategorie.existsById(criteres.getCategorie())) {
+            throw new RegleMetierException("Catégorie inconnue : " + criteres.getCategorie());
         }
     }
 

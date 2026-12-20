@@ -17,6 +17,10 @@ server.ssl.enabled: false
 management:
   endpoint.health.show-details: never
 
+# Journaux structurés : une ligne JSON par événement, au format ECS (Elastic Common Schema),
+# lisible par un collecteur (Elasticsearch, Loki, Graylog…) sans expression régulière.
+logging.structured.format.console: ecs
+
 app:
   securite:
     # Le navigateur n'envoie le cookie de jeton qu'en HTTPS.

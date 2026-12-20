@@ -12,6 +12,7 @@ import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.service.VersionPerimeeException;
 import fr.isima.web.dons.web.annonce.AssembleurAnnonce;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
+import fr.isima.web.dons.web.moderation.Moderation;
 import fr.isima.web.dons.web.support.FormatDates;
 import fr.isima.web.dons.web.support.Navigation;
 import org.junit.jupiter.api.Test;
@@ -20,12 +21,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.ResultActions;
 
+import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -44,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Table de traduction des exceptions en problèmes RFC 9457 (§14). */
 @WebMvcTest(ControleurAnnonce.class)
-@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class})
+@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class, Moderation.class})
 class GestionnaireErreursTest extends TrancheWebBase {
 
     private static final String DOC = "http://localhost/documentation/erreurs/";
@@ -55,13 +59,18 @@ class GestionnaireErreursTest extends TrancheWebBase {
 
     @MockitoBean
     private ServiceAnnonce service;
+
+    @MockitoBean
+    private fr.isima.web.dons.service.ServiceCategorie serviceCategorie;
     @MockitoBean
     private ServiceFavori serviceFavori;
     @MockitoBean
     private ServiceUtilisateur serviceUtilisateur;
+    @MockitoBean
+    private fr.isima.web.dons.service.ServiceAvis serviceAvis;
 
-    private static void probleme(ResultActions resultat, int statut, String code) throws Exception {
-        resultat.andExpect(status().is(statut))
+    private static ResultActions probleme(ResultActions resultat, int statut, String code) throws Exception {
+        return resultat.andExpect(status().is(statut))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store")))
                 .andExpect(jsonPath("$.status").value(statut))
@@ -101,6 +110,16 @@ class GestionnaireErreursTest extends TrancheWebBase {
     void verrouillageOptimiste_409ConflitConcurrent() throws Exception {
         when(service.remplacer(eq(42L), anyLong(), any(), any()))
                 .thenThrow(new ObjectOptimisticLockingFailureException(Object.class, 42L));
+        probleme(mvc.perform(put("/annonces/42").with(user(principal(utilisateur(1, "marie"))))
+                .header(HttpHeaders.IF_MATCH, "*").contentType(MediaType.APPLICATION_JSON).content(CORPS)),
+                409, "conflit-concurrent");
+    }
+
+    /** Verrou pessimiste non obtenu à temps (ou interblocage) : conflit passager, pas une erreur 500. */
+    @Test
+    void verrouPessimisteIndisponible_409ConflitConcurrent() throws Exception {
+        when(service.remplacer(eq(42L), anyLong(), any(), any()))
+                .thenThrow(new CannotAcquireLockException("Timeout trying to lock table"));
         probleme(mvc.perform(put("/annonces/42").with(user(principal(utilisateur(1, "marie"))))
                 .header(HttpHeaders.IF_MATCH, "*").contentType(MediaType.APPLICATION_JSON).content(CORPS)),
                 409, "conflit-concurrent");
@@ -168,6 +187,27 @@ class GestionnaireErreursTest extends TrancheWebBase {
     void parametreInvalide_400() throws Exception {
         probleme(mvc.perform(get("/annonces").queryParam("tri", "prix").accept(MediaType.APPLICATION_JSON)),
                 400, "validation");
+    }
+
+    /**
+     * Valeur non convertible : message en français qui liste les valeurs possibles d'une
+     * énumération, sans le message technique de Spring (types Java, annotations JPA).
+     */
+    @Test
+    void valeurNonConvertible_400MessageEnFrancaisSansDetailInterne() throws Exception {
+        probleme(mvc.perform(get("/annonces").queryParam("etats", "FOO").accept(MediaType.APPLICATION_JSON)),
+                400, "validation")
+                .andExpect(jsonPath("$.erreurs[0].champ").value("etats"))
+                .andExpect(jsonPath("$.erreurs[0].message").value(allOf(containsString("« FOO »"),
+                        containsString("NEUF"), containsString("A_REPARER"),
+                        not(containsString("java")), not(containsString("hibernate")))));
+        probleme(mvc.perform(get("/annonces/abc").accept(MediaType.APPLICATION_JSON)), 400, "validation")
+                .andExpect(jsonPath("$.detail").value(allOf(containsString("« abc »"), containsString("nombre entier"),
+                        not(containsString("Failed")))));
+        mvc.perform(get("/annonces").queryParam("etats", "FOO").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().string(allOf(containsString("« FOO »"), not(containsString("hibernate")),
+                        not(containsString("Failed")))));
     }
 
     @Test

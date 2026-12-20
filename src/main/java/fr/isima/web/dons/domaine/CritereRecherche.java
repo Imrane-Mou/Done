@@ -68,6 +68,10 @@ public class CritereRecherche {
     @Column(name = "critere_uniquement_en_lot")
     private Boolean uniquementEnLot;
 
+    /** Identifiant d'une catégorie : elle et ses sous-catégories ({@code ?categorie=…}). */
+    @Column(name = "critere_categorie_id")
+    private Long categorie;
+
     public CritereRecherche() {
     }
 
@@ -81,6 +85,7 @@ public class CritereRecherche {
         copie.modeRemise = modeRemise;
         copie.motsCles = new HashSet<>(motsCles);
         copie.uniquementEnLot = uniquementEnLot;
+        copie.categorie = categorie;
         return copie;
     }
 
@@ -93,11 +98,12 @@ public class CritereRecherche {
         modeRemise = autre.modeRemise;
         setMotsCles(autre.motsCles);
         uniquementEnLot = autre.uniquementEnLot;
+        categorie = autre.categorie;
     }
 
     public boolean estVide() {
         return texte == null && codePostal == null && departement == null && etats.isEmpty()
-                && modeRemise == null && motsCles.isEmpty() && uniquementEnLot == null;
+                && modeRemise == null && motsCles.isEmpty() && uniquementEnLot == null && categorie == null;
     }
 
     private static String nettoyer(String valeur) {
@@ -175,6 +181,14 @@ public class CritereRecherche {
         this.uniquementEnLot = uniquementEnLot;
     }
 
+    public Long getCategorie() {
+        return categorie;
+    }
+
+    public void setCategorie(Long categorie) {
+        this.categorie = categorie;
+    }
+
     @Override
     public boolean equals(Object autre) {
         return autre instanceof CritereRecherche c
@@ -184,11 +198,12 @@ public class CritereRecherche {
                 && Objects.equals(new HashSet<>(etats), new HashSet<>(c.etats))
                 && modeRemise == c.modeRemise
                 && Objects.equals(new HashSet<>(motsCles), new HashSet<>(c.motsCles))
-                && Objects.equals(uniquementEnLot, c.uniquementEnLot);
+                && Objects.equals(uniquementEnLot, c.uniquementEnLot)
+                && Objects.equals(categorie, c.categorie);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(texte, codePostal, departement, modeRemise, uniquementEnLot);
+        return Objects.hash(texte, codePostal, departement, modeRemise, uniquementEnLot, categorie);
     }
 }

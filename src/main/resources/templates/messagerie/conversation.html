@@ -13,6 +13,14 @@
         <a th:if="${conversation.annonceId != null}" th:href="@{/annonces/{id}(id=${conversation.annonceId})}">voir l'annonce</a>
         <a th:if="${conversation.lotId != null}" th:href="@{/lots/{id}(id=${conversation.lotId})}">voir le lot</a>
     </p>
+    <!-- Accusé de lecture sans répondre : PATCH, comme l'API (consulter le fil ne marque rien). -->
+    <form th:if="${conversation.nonLus > 0}" th:action="@{/conversations/{id}(id=${conversation.id})}" method="post"
+          class="en-ligne">
+        <input type="hidden" name="_method" value="PATCH">
+        <input type="hidden" name="lu" value="true">
+        <button type="submit" class="bouton secondaire petit"
+                th:text="|Marquer comme lu (${conversation.nonLus} non lu${conversation.nonLus > 1 ? 's' : ''})|">Marquer comme lu</button>
+    </form>
 
     <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
     <p class="vide" th:if="${messages.isEmpty()}">Aucun message pour l'instant : écrivez le premier.</p>
@@ -22,13 +30,23 @@
             <p class="carte-meta">
                 <strong th:text="${message.deMoi} ? 'Vous' : ${message.auteurNomAffichage}">Marie</strong> ·
                 <time th:datetime="${message.dateEnvoi}" th:text="${@dates.jourHeure(message.dateEnvoi)}">1 janvier</time>
+                <!-- Accusé de lecture, pour l'auteur du message. -->
+                <th:block th:if="${message.deMoi and message.lu}"> ·
+                    <span class="lecture" th:if="${message.dateLecture == null}">lu</span>
+                    <span class="lecture" th:if="${message.dateLecture != null}">lu le <time th:datetime="${message.dateLecture}"
+                            th:text="${@dates.jourHeure(message.dateLecture)}">1 janvier</time></span>
+                </th:block>
             </p>
             <p class="contenu-message" th:text="${message.contenu}">Bonjour</p>
         </li>
     </ol>
 
-    <form th:action="@{/conversations/{id}/messages(id=${conversation.id})}" th:object="${nouveauMessage}"
-          method="post" class="formulaire">
+    <p class="message" th:if="${bloquee}">
+        Vous ne pouvez plus échanger de messages avec ce membre : l'un de vous a bloqué l'autre.
+        L'historique reste consultable.
+    </p>
+    <form th:unless="${bloquee}" th:action="@{/conversations/{id}/messages(id=${conversation.id})}"
+          th:object="${nouveauMessage}" method="post" class="formulaire">
         <div class="champ">
             <label for="contenu">Votre message</label>
             <textarea id="contenu" th:field="*{contenu}" rows="4" required maxlength="2000"

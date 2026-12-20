@@ -12,6 +12,8 @@ import org.springframework.core.env.Profiles;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Propriétés propres à l'application (préfixe {@code app}). Validées au démarrage :
@@ -50,12 +52,59 @@ public class ProprietesApplication implements EnvironmentAware {
     @Valid
     private final Notifications notifications = new Notifications();
 
+    private final Proxy proxy = new Proxy();
+
+    private final Cors cors = new Cors();
+
     public Securite getSecurite() {
         return securite;
     }
 
     public Notifications getNotifications() {
         return notifications;
+    }
+
+    public Proxy getProxy() {
+        return proxy;
+    }
+
+    public Cors getCors() {
+        return cors;
+    }
+
+    /**
+     * Mandataires inverses de confiance : les en-têtes {@code X-Forwarded-*} et {@code Forwarded}
+     * d'une connexion venant de l'une de ces adresses sont appliqués ; ceux de toute autre
+     * connexion sont supprimés (cf. {@code FiltreMandataire}).
+     */
+    public static class Proxy {
+
+        /** Adresses ou plages CIDR, IPv4 ou IPv6 ; par défaut la boucle locale et les réseaux privés. */
+        private List<String> adressesDeConfiance = new ArrayList<>(List.of(
+                "127.0.0.0/8", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"));
+
+        public List<String> getAdressesDeConfiance() {
+            return adressesDeConfiance;
+        }
+
+        public void setAdressesDeConfiance(List<String> adressesDeConfiance) {
+            this.adressesDeConfiance = adressesDeConfiance;
+        }
+    }
+
+    /** CORS : origines autorisées à appeler l'API depuis un navigateur. Vide (par défaut) : désactivé. */
+    public static class Cors {
+
+        /** Origines exactes, par exemple {@code https://client.exemple.fr}. */
+        private List<String> originesAutorisees = new ArrayList<>();
+
+        public List<String> getOriginesAutorisees() {
+            return originesAutorisees;
+        }
+
+        public void setOriginesAutorisees(List<String> originesAutorisees) {
+            this.originesAutorisees = originesAutorisees;
+        }
     }
 
     public static class Securite {
@@ -157,10 +206,24 @@ public class ProprietesApplication implements EnvironmentAware {
 
     public static class Notifications {
 
+        /**
+         * Vrai (par défaut) : les notifications sont enregistrées et diffusées hors du fil de la
+         * requête, après validation de sa transaction (cf. {@code ConfigurationNotifications}).
+         */
+        private boolean asynchrones = true;
+
         @Valid
         private final Rattrapage rattrapage = new Rattrapage();
 
         private final Email email = new Email();
+
+        public boolean isAsynchrones() {
+            return asynchrones;
+        }
+
+        public void setAsynchrones(boolean asynchrones) {
+            this.asynchrones = asynchrones;
+        }
 
         public Rattrapage getRattrapage() {
             return rattrapage;

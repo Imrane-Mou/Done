@@ -6,6 +6,7 @@ import fr.isima.web.dons.depot.DepotLot;
 import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.Lot;
 import fr.isima.web.dons.domaine.StatutAnnonce;
+import fr.isima.web.dons.domaine.StatutLot;
 import fr.isima.web.dons.domaine.Utilisateur;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,9 +59,9 @@ class MethodeDissimuleeTest extends TestFonctionnelBase {
     }
 
     @Test
-    void delete_lotSupprimeEffectivement() throws Exception {
+    void delete_lotRetireEffectivement() throws Exception {
         formulaire("/lots/" + lot.getId(), "DELETE");
-        assertThat(depotLot.findById(lot.getId())).isEmpty();
+        assertThat(depotLot.findById(lot.getId()).orElseThrow().getStatut()).isEqualTo(StatutLot.RETIRE);
     }
 
     @Test

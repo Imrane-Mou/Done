@@ -181,6 +181,13 @@ button.bascule-theme[hidden] { display: none; }
 .bouton.danger:hover { background: var(--erreur-fond); color: var(--danger); box-shadow: 5px 5px 0 var(--danger); }
 button.lien { background: none; border: 0; padding: 0; font: inherit; color: var(--encre); cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
 form.en-ligne { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+/* Confirmation sans script : l'action irréversible n'apparaît qu'une fois le <details>
+   ouvert ; un second clic sur son résumé le referme. */
+details.confirmation { display: inline-block; }
+details.confirmation > summary { list-style: none; }
+details.confirmation > summary::-webkit-details-marker { display: none; }
+details.confirmation[open] > summary { transform: translate(3px, 3px); box-shadow: none; }
+details.confirmation > form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .6rem; }
 
 /* ----------------------------------------------------------- messages */
 .message, .erreurs { padding: .8rem 1rem; border: var(--epais) solid var(--bordure); border-radius: var(--rayon); margin-block: 0 var(--espace); box-shadow: var(--ombre); font-weight: 600; }
@@ -383,6 +390,11 @@ form.favori { margin-block: var(--espace); }
 .fil-messages .de-moi { justify-self: end; background: var(--soleil); color: #111111; border-color: #111111; box-shadow: 3px 3px 0 var(--encre); border-bottom-left-radius: var(--rayon); border-bottom-right-radius: 0; }
 .fil-messages .de-moi a { color: #111111; }
 .contenu-message { white-space: pre-line; margin: .25rem 0 0; }
+
+/* Avis sur les dons */
+.evaluation { margin-top: calc(var(--espace) * 2); max-width: 36rem; }
+.bilan-avis { margin-top: 0; font-weight: 700; }
+.etoiles { color: var(--accent); font-size: 1rem; letter-spacing: .1em; }
 
 /* Tableaux éventuels (documentation) */
 table { border-collapse: collapse; width: 100%; }

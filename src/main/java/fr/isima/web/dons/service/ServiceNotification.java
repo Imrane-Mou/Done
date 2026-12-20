@@ -15,18 +15,22 @@ import fr.isima.web.dons.service.evenement.AnnonceReservee;
 import fr.isima.web.dons.service.evenement.MessageEnvoye;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 
+import static fr.isima.web.dons.config.ConfigurationNotifications.EXECUTEUR;
 import static fr.isima.web.dons.depot.SpecificationsAnnonce.aPourId;
 import static fr.isima.web.dons.depot.SpecificationsAnnonce.correspondA;
 import static fr.isima.web.dons.depot.SpecificationsAnnonce.publieesApres;
@@ -39,6 +43,9 @@ import static fr.isima.web.dons.depot.SpecificationsAnnonce.publieesApres;
  * recherche interactive ({@code correspondA(criteres).and(aPourId(id))}) : une
  * recherche sauvegardée ne peut pas notifier autre chose que ce qu'elle afficherait.
  * L'unicité {@code (destinataire, recherche, annonce)} rend l'opération idempotente.
+ * <p>
+ * Les écouteurs s'exécutent hors du fil de la requête ({@code @Async}, cf.
+ * {@code ConfigurationNotifications}) : la requête n'attend ni les notifications ni les courriels.
  */
 @Service
 @Transactional(readOnly = true)
@@ -73,6 +80,7 @@ public class ServiceNotification {
      * publication annulée), dans une transaction distincte. Un échec ici n'annule pas
      * la publication déjà validée : il est journalisé, le rattrapage pourra le rejouer.
      */
+    @Async(EXECUTEUR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void surAnnoncePubliee(AnnoncePubliee evenement) {
@@ -87,17 +95,24 @@ public class ServiceNotification {
      * Un message a été envoyé : le destinataire est notifié (si son interrupteur
      * global le permet), au plus une notification non lue par conversation.
      */
+    @Async(EXECUTEUR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void surMessageEnvoye(MessageEnvoye evenement) {
         try {
             notifierMessage(evenement.conversationId(), evenement.destinataireId());
+        } catch (DataIntegrityViolationException e) {
+            // Deux messages au même instant : l'autre envoi a créé la notification non lue,
+            // la base refuse la seconde (unicité V7). Rien à signaler : annulation silencieuse.
+            TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            JOURNAL.debug("Notification du message {} déjà présente (envoi simultané)", evenement.messageId());
         } catch (RuntimeException e) {
             JOURNAL.error("Échec de la notification du message {}", evenement.messageId(), e);
         }
     }
 
     /** Une annonce vient d'être réservée : le bénéficiaire est prévenu (même logique d'échec que ci-dessus). */
+    @Async(EXECUTEUR)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void surAnnonceReservee(AnnonceReservee evenement) {
@@ -113,7 +128,8 @@ public class ServiceNotification {
     public boolean notifierReservation(Long annonceId, Long beneficiaireId) {
         Annonce annonce = depotAnnonce.findById(annonceId).orElse(null);
         Utilisateur beneficiaire = depotUtilisateur.findById(beneficiaireId).orElse(null);
-        if (annonce == null || beneficiaire == null || !beneficiaire.isNotificationsActivees()) {
+        if (annonce == null || beneficiaire == null || !beneficiaire.isActif()
+                || !beneficiaire.isNotificationsActivees()) {
             return false;
         }
         expediteur.expedier(depot.save(Notification.annonceReservee(beneficiaire, annonce)));
@@ -124,7 +140,8 @@ public class ServiceNotification {
     public boolean notifierMessage(Long conversationId, Long destinataireId) {
         Conversation conversation = depotConversation.findById(conversationId).orElse(null);
         Utilisateur destinataire = depotUtilisateur.findById(destinataireId).orElse(null);
-        if (conversation == null || destinataire == null || !destinataire.isNotificationsActivees()
+        if (conversation == null || destinataire == null || !destinataire.isActif()
+                || !destinataire.isNotificationsActivees()
                 || depot.existsByDestinataireIdAndConversationIdAndLueFalse(destinataireId, conversationId)) {
             return false;
         }
@@ -172,7 +189,7 @@ public class ServiceNotification {
     }
 
     private boolean notifierSiCorrespond(RechercheSauvegardee recherche, Annonce annonce) {
-        if (!recherche.peutNotifierPour(annonce.getDonneur().getId())) {
+        if (!recherche.peutNotifierPour(annonce.getDonneur().getId()) || !recherche.getProprietaire().isActif()) {
             return false;
         }
         Long destinataireId = recherche.getProprietaire().getId();

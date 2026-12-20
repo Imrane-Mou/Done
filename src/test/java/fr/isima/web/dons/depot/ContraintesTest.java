@@ -108,4 +108,22 @@ class ContraintesTest {
                 .as("une seule conversation par annonce et par demandeur")
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
+
+    /** Les conversations appartiennent aussi aux demandeurs : elles ne disparaissent pas avec le lot. */
+    @Test
+    void lotAvecConversations_nonSupprimable() {
+        Utilisateur marie = fabrique.utilisateur("marie");
+        Utilisateur lucie = fabrique.utilisateur("lucie");
+        Lot lot = fabrique.lot(marie, "Lot cuisine");
+        fabrique.synchroniser();
+        jdbc.update("""
+                insert into conversation (lot_id, initiateur_id, destinataire_id, date_creation, dernier_message_le)
+                values (?, ?, ?, current_timestamp, current_timestamp)
+                """, lot.getId(), lucie.getId(), marie.getId());
+
+        assertThatThrownBy(() -> jdbc.update("delete from lot where id = ?", lot.getId()))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(jdbc.queryForObject("select count(*) from conversation where lot_id = ?", Integer.class, lot.getId()))
+                .isEqualTo(1);
+    }
 }

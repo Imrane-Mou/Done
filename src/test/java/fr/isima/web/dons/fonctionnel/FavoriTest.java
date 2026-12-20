@@ -7,8 +7,10 @@ import fr.isima.web.dons.domaine.Utilisateur;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.allOf;
@@ -16,6 +18,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -27,6 +30,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class FavoriTest extends TestFonctionnelBase {
 
     private static final String HAL = "application/hal+json";
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     private Utilisateur marie;
     private Annonce velo;
@@ -61,6 +67,47 @@ class FavoriTest extends TestFonctionnelBase {
         }
         mvc.perform(get(favori()).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie")))
                 .andExpect(status().isNotFound());
+    }
+
+    /**
+     * Le favori intègre l'annonce : ses validateurs doivent changer quand elle change, sinon
+     * le client garderait un titre (ou un statut) périmé sur un {@code 304}.
+     */
+    @Test
+    void detail_annonceModifiee_plusDe304() throws Exception {
+        mvc.perform(put(favori()).header(HttpHeaders.AUTHORIZATION, bearer("lucie"))).andExpect(status().isNoContent());
+        // Favori et annonce datés d'une heure plus tôt : Last-Modified (à la seconde) distingue
+        // alors leur état de celui qui suit la modification de l'annonce.
+        fabrique.synchroniser();
+        jdbc.update("update favori set date_ajout = date_ajout - interval '1' hour");
+        jdbc.update("update annonce set date_modification = date_modification - interval '1' hour where id = ?",
+                velo.getId());
+        fabrique.synchroniser();
+        var avant = mvc.perform(get(favori()).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie")))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        String etag = avant.getHeader(HttpHeaders.ETAG);
+        String date = avant.getHeader(HttpHeaders.LAST_MODIFIED);
+        mvc.perform(get(favori()).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie"))
+                        .header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isNotModified());
+        mvc.perform(get(favori()).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie"))
+                        .header(HttpHeaders.IF_MODIFIED_SINCE, date))
+                .andExpect(status().isNotModified());
+
+        String annonce = "/annonces/" + velo.getId();
+        mvc.perform(patch(annonce).header(HttpHeaders.AUTHORIZATION, bearer("marie"))
+                        .header(HttpHeaders.IF_MATCH, etag(annonce, "marie"))
+                        .contentType("application/merge-patch+json").content("{\"titre\":\"Vélo de course\"}"))
+                .andExpect(status().isOk());
+        fabrique.synchroniser();
+
+        mvc.perform(get(favori()).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie"))
+                        .header(HttpHeaders.IF_NONE_MATCH, etag))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.annonce.titre").value("Vélo de course"));
+        mvc.perform(get(favori()).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("lucie"))
+                        .header(HttpHeaders.IF_MODIFIED_SINCE, date))
+                .andExpect(status().isOk());
     }
 
     @Test

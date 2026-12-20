@@ -1,5 +1,6 @@
 package fr.isima.web.dons.securite;
 
+import fr.isima.web.dons.service.AccesRefuseException;
 import fr.isima.web.dons.web.support.EcrivainProbleme;
 import fr.isima.web.dons.web.support.TypesMedias;
 import jakarta.servlet.http.HttpServletRequest;
@@ -25,8 +26,11 @@ public class GestionnaireAccesRefuse implements AccessDeniedHandler {
     @Override
     public void handle(HttpServletRequest requete, HttpServletResponse reponse,
                        AccessDeniedException exception) throws IOException {
+        // Les refus des services (AccesRefuseException) énoncent la règle appliquée, rédigée pour
+        // l'utilisateur et sans donnée sensible ; les autres refus restent génériques.
         String detail = exception instanceof CsrfException
                 ? "Jeton CSRF absent ou invalide : rechargez le formulaire avant de le soumettre."
+                : exception instanceof AccesRefuseException refus ? refus.getMessage()
                 : "Vous n'avez pas les droits nécessaires pour effectuer cette action.";
         if (TypesMedias.prefereHtml(requete)) {
             reponse.sendError(HttpStatus.FORBIDDEN.value(), detail);

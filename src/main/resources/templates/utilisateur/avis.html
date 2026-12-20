@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="fr" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{layout/base :: page(~{::title}, ~{::#contenu-page})}">
+<head>
+    <title th:text="|Avis reçus par ${utilisateur.nomAffichage} — Plateforme de dons|">Avis reçus</title>
+</head>
+<body>
+<div id="contenu-page" class="etroit">
+    <p class="fil"><a th:href="@{/utilisateurs/{pseudo}(pseudo=${utilisateur.pseudo})}"
+                      th:text="|← Profil de ${utilisateur.nomAffichage}|">← Profil</a></p>
+    <h1 th:text="|Avis reçus par ${utilisateur.nomAffichage}|">Avis reçus par Marie</h1>
+    <p th:if="${utilisateur.nombreAvis > 0}"
+       th:text="|Note moyenne ${#numbers.formatDecimal(utilisateur.noteMoyenne, 1, 1, 'COMMA')} sur 5 (${utilisateur.nombreAvis} avis). Chaque avis porte sur un don effectué : seuls le donneur et le bénéficiaire peuvent s'évaluer, une fois chacun.|">
+        Note moyenne 4,5 sur 5 (2 avis).</p>
+    <p class="vide" th:if="${avis.isEmpty()}">Aucun avis pour le moment.</p>
+    <ul class="liste-simple">
+        <li th:each="unAvis : ${avis}">
+            <p class="carte-meta">
+                <span class="etoiles" role="img" th:aria-label="|${unAvis.note} sur 5|"
+                      th:text="${unAvis.etoiles()}">★★★★☆</span>
+                · par <a th:href="@{/utilisateurs/{pseudo}(pseudo=${unAvis.auteurPseudo})}"
+                         th:text="|@${unAvis.auteurPseudo}|">@paul</a>
+                · le <time th:datetime="${unAvis.dateCreation}" th:text="${@dates.jour(unAvis.dateCreation)}">1 décembre 2026</time>
+            </p>
+            <p class="contenu-message" th:if="${unAvis.commentaire != null}" th:text="${unAvis.commentaire}">Très bon échange.</p>
+            <p class="carte-meta" th:if="${unAvis.annonceTitre != null}">Don :
+                <a th:href="@{/annonces/{id}(id=${unAvis.annonceId})}" th:text="${unAvis.annonceTitre}">Canapé</a>
+            </p>
+        </li>
+    </ul>
+    <nav th:replace="~{fragments/pagination :: pagination(${page})}"></nav>
+</div>
+</body>
+</html>

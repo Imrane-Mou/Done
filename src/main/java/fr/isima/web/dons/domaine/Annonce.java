@@ -66,6 +66,13 @@ public class Annonce extends EntiteBase {
     @Column(name = "date_publication")
     private Instant datePublication;
 
+    /**
+     * Positionnée au passage à {@link StatutAnnonce#DONNEE} et conservée si l'annonce est
+     * retirée ensuite : preuve durable que le don a eu lieu, condition d'un {@link Avis}.
+     */
+    @Column(name = "date_don")
+    private Instant dateDon;
+
     @CreatedDate
     @Column(name = "date_creation", nullable = false, updatable = false)
     private Instant dateCreation;
@@ -112,6 +119,12 @@ public class Annonce extends EntiteBase {
     @JoinColumn(name = "lot_id")
     private Lot lot;
 
+    /** Catégorie (racine ou sous-catégorie) ; toute annonce en a une. */
+    @NotNull
+    @ManyToOne(optional = false, fetch = FetchType.LAZY)
+    @JoinColumn(name = "categorie_id", nullable = false)
+    private Categorie categorie;
+
     /**
      * Photos, la première étant la photo principale. Collection <b>possédée</b> par
      * l'annonce (association unidirectionnelle) : ajouter ou retirer une photo
@@ -129,9 +142,10 @@ public class Annonce extends EntiteBase {
     }
 
     public Annonce(Utilisateur donneur, String titre, String description,
-                   Etat etat, Zone zone, ModeRemise modeRemise) {
+                   Etat etat, Zone zone, ModeRemise modeRemise, Categorie categorie) {
         this.donneur = Objects.requireNonNull(donneur, "donneur");
         modifier(titre, description, etat, zone, modeRemise);
+        classerDans(categorie);
     }
 
     /** Remplace le contenu descriptif de l'annonce (hors statut, mots-clés et lot). */
@@ -141,6 +155,22 @@ public class Annonce extends EntiteBase {
         this.etat = etat;
         this.zone = zone;
         this.modeRemise = modeRemise;
+    }
+
+    /**
+     * Classe l'annonce dans une catégorie (sans effet si elle y est déjà).
+     *
+     * @throws RegleMetierException si la catégorie n'accueille plus de nouvelle annonce (inactive)
+     */
+    public void classerDans(Categorie nouvelle) {
+        Objects.requireNonNull(nouvelle, "categorie");
+        if (nouvelle.equals(categorie)) {
+            return;
+        }
+        if (!nouvelle.estSelectionnable()) {
+            throw new RegleMetierException("La catégorie « " + nouvelle.getNom() + " » n'accueille plus d'annonce");
+        }
+        categorie = nouvelle;
     }
 
     /**
@@ -164,6 +194,9 @@ public class Annonce extends EntiteBase {
         }
         if (cible == StatutAnnonce.PUBLIEE) {
             reservataire = null;
+        }
+        if (cible == StatutAnnonce.DONNEE) {
+            dateDon = maintenant;
         }
         statut = cible;
         return premierePublication;
@@ -214,13 +247,18 @@ public class Annonce extends EntiteBase {
      *
      * @throws RegleMetierException si l'annonce a déjà {@value #MAX_PHOTOS} photos
      */
-    public Photo ajouterPhoto(FormatPhoto format, int taille, Instant maintenant) {
+    public Photo ajouterPhoto(FormatPhoto format, int taille, String empreinteSha256, Instant maintenant) {
         if (photos.size() >= MAX_PHOTOS) {
             throw new RegleMetierException("Une annonce porte au plus " + MAX_PHOTOS + " photos");
         }
-        Photo photo = new Photo(format, taille, maintenant);
+        Photo photo = new Photo(format, taille, empreinteSha256, maintenant);
         photos.add(photo);
         return photo;
+    }
+
+    /** Vrai si une photo de même contenu (même empreinte SHA-256) figure déjà dans l'annonce. */
+    public boolean contientPhoto(String empreinteSha256) {
+        return photos.stream().anyMatch(photo -> Objects.equals(photo.getEmpreinteSha256(), empreinteSha256));
     }
 
     /** Retrait idempotent d'une photo (ses octets sont supprimés avec elle). */
@@ -269,6 +307,11 @@ public class Annonce extends EntiteBase {
         return datePublication;
     }
 
+    /** Date du don, {@code null} si l'annonce n'a jamais été donnée. */
+    public Instant getDateDon() {
+        return dateDon;
+    }
+
     public Instant getDateCreation() {
         return dateCreation;
     }
@@ -304,6 +347,10 @@ public class Annonce extends EntiteBase {
 
     public Lot getLot() {
         return lot;
+    }
+
+    public Categorie getCategorie() {
+        return categorie;
     }
 
     public List<Photo> getPhotos() {

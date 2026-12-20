@@ -14,6 +14,13 @@
         </div>
 
         <div class="champ">
+            <label for="categorie">Catégorie</label>
+            <select id="categorie" name="categorie">
+                <th:block th:replace="~{fragments/categories :: options-filtre(${categories}, ${criteres.categorie})}"></th:block>
+            </select>
+        </div>
+
+        <div class="champ">
             <label for="departement">Département</label>
             <input type="text" id="departement" th:field="*{departement}" maxlength="3" placeholder="63">
             <p class="erreur" th:if="${#fields.hasErrors('departement')}" th:errors="*{departement}"></p>

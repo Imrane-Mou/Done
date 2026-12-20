@@ -14,6 +14,7 @@ import fr.isima.web.dons.service.ServiceAnnonce;
 import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.web.annonce.AssembleurAnnonce;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
+import fr.isima.web.dons.web.moderation.Moderation;
 import fr.isima.web.dons.web.support.FormatDates;
 import fr.isima.web.dons.web.support.Navigation;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,17 +51,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Variante HTML de la ressource annonce : vues, formulaires, POST-redirect-GET. */
 @WebMvcTest(ControleurAnnonce.class)
-@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class})
+@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class, Moderation.class})
 class ControleurAnnonceHtmlTest extends TrancheWebBase {
 
     @MockitoBean
     private ServiceAnnonce service;
 
     @MockitoBean
+    private fr.isima.web.dons.service.ServiceCategorie serviceCategorie;
+
+    @MockitoBean
     private fr.isima.web.dons.service.ServiceFavori serviceFavori;
 
     @MockitoBean
     private ServiceUtilisateur serviceUtilisateur;
+    @MockitoBean
+    private fr.isima.web.dons.service.ServiceAvis serviceAvis;
 
     private Utilisateur marie;
     private Utilisateur paul;
@@ -71,14 +77,14 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
         marie = utilisateur(1, "marie");
         paul = utilisateur(2, "paul");
         annonce = avecId(new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer", Etat.A_REPARER,
-                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), 42L);
+                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, categorie(1, "Divers")), 42L);
         annonce.ajouterMotCle(new MotCle("velo"));
         annonce.changerStatut(StatutAnnonce.PUBLIEE, Instant.parse("2026-11-20T09:12:00Z"));
         ReflectionTestUtils.setField(annonce, "version", 3L);
         when(service.consulter(eq(42L), any())).thenReturn(annonce);
         when(service.consulterModifiable(42L, 1L)).thenReturn(annonce);
         when(service.versionConsultable(eq(42L), any())).thenReturn(
-                new VersionAnnonce(42L, 3L, Instant.parse("2026-11-21T14:03:00Z"), StatutAnnonce.PUBLIEE, 1L));
+                new VersionAnnonce(42L, 3L, Instant.parse("2026-11-21T14:03:00Z"), StatutAnnonce.PUBLIEE, 1L, 0L));
         when(service.rechercher(any(), any())).thenReturn(new PageImpl<>(List.of(annonce), PageRequest.of(0, 20), 1));
     }
 
@@ -122,7 +128,8 @@ class ControleurAnnonceHtmlTest extends TrancheWebBase {
                 .andExpect(view().name("annonce/detail"))
                 .andExpect(model().attribute("estDonneur", true))
                 .andExpect(content().string(allOf(containsString("Gérer l'annonce"),
-                        containsString("value=\"&quot;annonce-42-3-html-p-" + EmpreinteDeploiement.valeur() + "&quot;\""),
+                        // version de l'annonce (3), puis de sa catégorie (c0), dont la page affiche le nom
+                        containsString("value=\"&quot;annonce-42-3-html-c0-p-" + EmpreinteDeploiement.valeur() + "&quot;\""),
                         containsString("Marquer comme réservée"), containsString("name=\"_method\" value=\"PATCH\""))));
     }
 

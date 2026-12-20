@@ -55,6 +55,12 @@ public class FormulaireAnnonce {
     /** Facultatif : {@code BROUILLON} (défaut) ou {@code PUBLIEE} à la création. */
     private StatutAnnonce statut;
 
+    /**
+     * Identifiant de la catégorie ({@code /categories/{id}}). Facultatif pour l'API : à
+     * défaut, « Divers » à la création et catégorie inchangée lors d'un remplacement.
+     */
+    private Long categorie;
+
     public static FormulaireAnnonce depuis(Annonce annonce) {
         FormulaireAnnonce formulaire = new FormulaireAnnonce();
         formulaire.titre = annonce.getTitre();
@@ -66,11 +72,13 @@ public class FormulaireAnnonce {
         formulaire.motsCles = annonce.getMotsCles().stream().map(MotCle::getLibelle)
                 .collect(Collectors.toCollection(TreeSet::new));
         formulaire.statut = annonce.getStatut();
+        formulaire.categorie = annonce.getCategorie().getId();
         return formulaire;
     }
 
     public DonneesAnnonce versDonnees() {
-        return new DonneesAnnonce(titre, description, etat, codePostal, ville, modeRemise, motsCles, statut);
+        return new DonneesAnnonce(titre, description, etat, codePostal, ville, modeRemise, motsCles, statut,
+                null, categorie);
     }
 
     public String getTitre() {
@@ -136,5 +144,13 @@ public class FormulaireAnnonce {
 
     public void setStatut(StatutAnnonce statut) {
         this.statut = statut;
+    }
+
+    public Long getCategorie() {
+        return categorie;
+    }
+
+    public void setCategorie(Long categorie) {
+        this.categorie = categorie;
     }
 }

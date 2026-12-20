@@ -53,10 +53,27 @@ class PagesErreurTest {
 
     @Test
     void urlInconnueSousUnEspacePublic_page404() {
-        // (Hors des espaces publics, toute URL exige d'abord une authentification : refus par défaut.)
         ResponseEntity<String> reponse = lire("/annonces/1/page-inexistante", MediaType.TEXT_HTML);
         assertThat(reponse.getStatusCode().value()).isEqualTo(404);
         assertThat(reponse.getBody()).contains("Page introuvable");
+    }
+
+    /**
+     * Hors des espaces publics, une URL qu'aucun contrôleur ne traite est aussi introuvable pour
+     * un anonyme (page ou problème, par le vrai {@code /error}) ; une URL existante exige
+     * toujours une authentification (refus par défaut).
+     */
+    @Test
+    void urlInconnueHorsEspacePublic_anonyme_404() {
+        ResponseEntity<String> page = lire("/page-inexistante", MediaType.TEXT_HTML);
+        assertThat(page.getStatusCode().value()).isEqualTo(404);
+        assertThat(page.getBody()).contains("Page introuvable");
+
+        ResponseEntity<String> probleme = lire("/moi/page-inexistante", MediaType.APPLICATION_JSON);
+        assertThat(probleme.getStatusCode().value()).isEqualTo(404);
+        assertThat(probleme.getHeaders().getContentType().isCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON)).isTrue();
+
+        assertThat(lire("/moi", MediaType.APPLICATION_JSON).getStatusCode().value()).isEqualTo(401);
     }
 
     @Test

@@ -62,6 +62,13 @@ class EcrituresConditionnellesTest extends TestFonctionnelSansTransaction {
         mvc.perform(remplacer()).andExpect(status().isPreconditionRequired());
     }
 
+    /** Une version hors de l'intervalle d'un {@code long} ne désigne aucune version : 412, pas 500. */
+    @Test
+    void put_ifMatchAvecUneVersionDeVingtChiffres_412() throws Exception {
+        mvc.perform(remplacer().header(HttpHeaders.IF_MATCH, "\"annonce-" + id + "-99999999999999999999-hal\""))
+                .andExpect(status().isPreconditionFailed());
+    }
+
     @Test
     void put_etagPerime_412() throws Exception {
         String etag = etag(url, "marie");
@@ -80,7 +87,7 @@ class EcrituresConditionnellesTest extends TestFonctionnelSansTransaction {
                 .andExpect(header().exists(HttpHeaders.LAST_MODIFIED))
                 .andReturn().getResponse().getHeader(HttpHeaders.ETAG);
 
-        assertThat(nouveau).isEqualTo("\"annonce-" + id + "-1-hal-p-" + EmpreinteDeploiement.valeur() + "\"").isNotEqualTo(etag);
+        assertThat(nouveau).isEqualTo("\"annonce-" + id + "-1-hal-c0-p-" + EmpreinteDeploiement.valeur() + "\"").isNotEqualTo(etag);
         // L'ETag renvoyé par l'écriture permet d'enchaîner sans relire.
         mvc.perform(patch(url).header(HttpHeaders.AUTHORIZATION, bearer("marie")).header(HttpHeaders.IF_MATCH, nouveau)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"statut\":\"RESERVEE\"}"))

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.Conversation;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.Etat;
@@ -28,6 +29,8 @@ import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 /** Contenu du courriel envoyé pour chaque type de notification. */
 @ExtendWith(MockitoExtension.class)
@@ -50,7 +53,7 @@ class ExpediteurEmailTest {
         marie = avecId(new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie"), 1L);
         lucie = avecId(new Utilisateur("lucie", "lucie@exemple.fr", "hash", "Lucie"), 2L);
         annonce = avecId(new Annonce(marie, "Vélo de ville", "Cadre acier, freins à changer", Etat.A_REPARER,
-                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), 42L);
+                new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null)), 42L);
     }
 
     private static <T> T avecId(T entite, Long id) {
@@ -136,6 +139,35 @@ class ExpediteurEmailTest {
 
         expediteur.expedier(nouvelleAnnonce());
 
+        verifyNoInteractions(courrier);
+    }
+
+    /** Dans une transaction, le courriel part après la validation, jamais avant. */
+    @Test
+    void dansUneTransaction_envoiApresValidation() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            expediteur.expedier(Notification.annonceReservee(lucie, annonce));
+            verifyNoInteractions(courrier);
+
+            TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+        assertThat(courrierEnvoye().getTo()).containsExactly("lucie@exemple.fr");
+    }
+
+    /** Transaction annulée (doublon refusé, échec d'une notification suivante) : aucun courriel. */
+    @Test
+    void transactionAnnulee_aucunCourriel() {
+        TransactionSynchronizationManager.initSynchronization();
+        try {
+            expediteur.expedier(Notification.annonceReservee(lucie, annonce));
+            TransactionSynchronizationManager.getSynchronizations()
+                    .forEach(s -> s.afterCompletion(TransactionSynchronization.STATUS_ROLLED_BACK));
+        } finally {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
         verifyNoInteractions(courrier);
     }
 }

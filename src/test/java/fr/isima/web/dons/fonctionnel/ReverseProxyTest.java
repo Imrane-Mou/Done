@@ -116,6 +116,26 @@ class ReverseProxyTest extends TestFonctionnelBase {
                         containsString("action=\"/dons/annonces\""))));
     }
 
+    /**
+     * Un client qui n'est pas un mandataire de confiance (connexion directe depuis une adresse
+     * publique) ne choisit ni l'hôte, ni le schéma, ni le préfixe des liens produits : sinon,
+     * des liens vers un site tiers pourraient être mis en cache et servis à tous.
+     */
+    @Test
+    void clientDirect_enTetesDuMandataireIgnores() throws Exception {
+        mvc.perform(get("/annonces/" + annonce.getId()).accept(HAL)
+                        .with(requete -> {
+                            requete.setRemoteAddr("203.0.113.7");
+                            return requete;
+                        })
+                        .header("X-Forwarded-Host", "attaquant.example")
+                        .header("X-Forwarded-Proto", "https")
+                        .header("X-Forwarded-Prefix", "/piege")
+                        .header("Forwarded", "host=attaquant.example;proto=https"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._links.self.href").value("http://localhost/annonces/" + annonce.getId()));
+    }
+
     @Test
     void formulaire_303RelatifAuPrefixe() throws Exception {
         mvc.perform(derriereLeProxy(post("/annonces/" + annonce.getId())).with(Csrf.jeton())

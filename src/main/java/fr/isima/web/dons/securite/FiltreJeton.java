@@ -80,13 +80,13 @@ public class FiltreJeton extends OncePerRequestFilter {
         chaine.doFilter(requete, reponse);
     }
 
-    /** Signature, expiration puis concordance de {@code versionCompte} avec le compte actuel. */
+    /** Signature, expiration, compte actif puis concordance de {@code versionCompte} avec le compte actuel. */
     private Optional<UtilisateurAuthentifie> authentifier(String jeton) {
         return serviceJeton.decoder(jeton).flatMap(charge -> {
             try {
                 UtilisateurAuthentifie utilisateur = serviceDetails.loadUserByUsername(charge.pseudo());
                 utilisateur.eraseCredentials();
-                return utilisateur.getVersionCompte() == charge.versionCompte()
+                return utilisateur.isEnabled() && utilisateur.getVersionCompte() == charge.versionCompte()
                         ? Optional.of(utilisateur) : Optional.empty();
             } catch (UsernameNotFoundException e) {
                 return Optional.empty();

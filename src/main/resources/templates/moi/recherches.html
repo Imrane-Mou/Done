@@ -16,7 +16,7 @@
     <ul class="liste-recherches">
         <li class="carte" th:each="recherche, i : ${recherches}">
             <h2 class="carte-titre"><a th:href="@{/moi/recherches/{id}(id=${recherche.id})}" th:text="${recherche.nom}">Vélos</a></h2>
-            <p class="carte-meta" th:text="${recherche.resume()}">département 63 · mots-clés : velo</p>
+            <p class="carte-meta" th:text="${recherche.resume(categories)}">département 63 · mots-clés : velo</p>
             <div class="boutons">
                 <a class="bouton" th:href="@{/moi/recherches/{id}/resultats(id=${recherche.id})}">Voir les annonces</a>
                 <form th:action="@{/moi/recherches/{id}(id=${recherche.id})}" method="post" class="en-ligne">
@@ -28,11 +28,14 @@
                         Désactiver les notifications
                     </button>
                 </form>
-                <form th:action="@{/moi/recherches/{id}(id=${recherche.id})}" method="post" class="en-ligne">
-                    <input type="hidden" name="_method" value="DELETE">
-                    <input type="hidden" name="_etag" th:value="${etags[i.index]}">
-                    <button type="submit" class="bouton danger">Supprimer</button>
-                </form>
+                <details class="confirmation">
+                    <summary class="bouton danger">Supprimer</summary>
+                    <form th:action="@{/moi/recherches/{id}(id=${recherche.id})}" method="post">
+                        <input type="hidden" name="_method" value="DELETE">
+                        <input type="hidden" name="_etag" th:value="${etags[i.index]}">
+                        <button type="submit" class="bouton danger">Confirmer la suppression</button>
+                    </form>
+                </details>
             </div>
         </li>
     </ul>

@@ -4,6 +4,7 @@ import fr.isima.web.dons.depot.DepotAnnonce;
 import fr.isima.web.dons.depot.DepotLot;
 import fr.isima.web.dons.depot.DepotUtilisateur;
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.Lot;
 import fr.isima.web.dons.domaine.ModeRemise;
@@ -36,6 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -80,7 +82,7 @@ class ServiceLotTest {
 
     private Annonce annonce(Utilisateur donneur, StatutAnnonce statut) {
         Annonce annonce = avecId(new Annonce(donneur, "Objet " + prochainId, "Description de l'objet",
-                Etat.BON_ETAT, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), prochainId++);
+                Etat.BON_ETAT, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null)), prochainId++);
         if (statut != StatutAnnonce.BROUILLON) {
             annonce.changerStatut(StatutAnnonce.PUBLIEE, MAINTENANT);
             annonce.changerStatut(statut, MAINTENANT);
@@ -195,14 +197,15 @@ class ServiceLotTest {
     }
 
     @Test
-    void supprimer_lesAnnoncesRedeviennentLibres() {
+    void retirer_lesAnnoncesRedeviennentLibres_rienNEstSupprime() {
         Annonce annonce = annonce(marie, StatutAnnonce.PUBLIEE);
         lotDeMarie.rattacher(annonce);
 
-        service.supprimer(10L, 1L, VersionAttendue.parmi(Set.of(4L)));
+        service.retirer(10L, 1L, VersionAttendue.parmi(Set.of(4L)));
 
+        assertThat(lotDeMarie.getStatut()).isEqualTo(StatutLot.RETIRE);
         assertThat(annonce.getLot()).isNull();
-        verify(depot).delete(lotDeMarie);
+        verify(depot, never()).delete(any());
     }
 
     @Test

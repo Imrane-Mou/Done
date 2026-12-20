@@ -16,6 +16,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.Map;
@@ -23,7 +25,9 @@ import java.util.Optional;
 
 /**
  * Messagerie interne entre demandeur et donneur, à propos d'une annonce ou d'un
- * lot. Seuls les participants accèdent à une conversation ({@code 403} sinon).
+ * lot. Seuls les participants accèdent à une conversation : pour les autres, elle est
+ * introuvable ({@code 404}), comme un brouillon ou une recherche d'autrui — un tiers
+ * n'apprend même pas qu'elle existe.
  */
 @Service
 @Transactional(readOnly = true)
@@ -38,17 +42,26 @@ public class ServiceMessagerie {
     private final DepotUtilisateur depotUtilisateur;
     private final ServiceAnnonce serviceAnnonce;
     private final ServiceLot serviceLot;
+    private final ServiceBlocage serviceBlocage;
     private final ApplicationEventPublisher evenements;
+    private final Clock horloge;
 
     public ServiceMessagerie(DepotConversation depot, DepotMessage depotMessage, DepotUtilisateur depotUtilisateur,
-                             ServiceAnnonce serviceAnnonce, ServiceLot serviceLot,
-                             ApplicationEventPublisher evenements) {
+                             ServiceAnnonce serviceAnnonce, ServiceLot serviceLot, ServiceBlocage serviceBlocage,
+                             ApplicationEventPublisher evenements, Clock horloge) {
         this.depot = depot;
         this.depotMessage = depotMessage;
         this.depotUtilisateur = depotUtilisateur;
         this.serviceAnnonce = serviceAnnonce;
         this.serviceLot = serviceLot;
+        this.serviceBlocage = serviceBlocage;
         this.evenements = evenements;
+        this.horloge = horloge;
+    }
+
+    /** Vrai si l'appelant ou son interlocuteur a bloqué l'autre : la conversation n'accepte plus de message. */
+    public boolean echangesBloques(Conversation conversation, Long appelantId) {
+        return serviceBlocage.existeEntre(appelantId, conversation.interlocuteurDe(appelantId).getId());
     }
 
     // ------------------------------------------------------------------ lecture
@@ -70,14 +83,12 @@ public class ServiceMessagerie {
         return resultat;
     }
 
-    /** @throws AccesRefuseException si l'appelant n'est pas participant */
+    /** @throws RessourceIntrouvableException si elle n'existe pas ou si l'appelant n'y participe pas */
     public Conversation consulter(Long id, Long appelantId) {
-        Conversation conversation = depot.findAvecParticipantsById(id)
+        return depot.findAvecParticipantsById(id)
+                .filter(conversation -> conversation.aPourParticipant(appelantId))
+                .map(ServiceMessagerie::charger)
                 .orElseThrow(() -> RessourceIntrouvableException.de("Conversation", id));
-        if (!conversation.aPourParticipant(appelantId)) {
-            throw new AccesRefuseException("Seuls les participants peuvent consulter cette conversation");
-        }
-        return charger(conversation);
     }
 
     public Page<Message> messages(Long conversationId, Long appelantId, Pageable pagination) {
@@ -127,6 +138,7 @@ public class ServiceMessagerie {
             Lot lot = serviceLot.consulter(lotId, appelantId);
             conversation = Conversation.surLot(lot, initiateur);
         }
+        verifierEchangesPermis(conversation, appelantId);
         return new Ouverture(charger(depot.saveAndFlush(conversation)), true);
     }
 
@@ -137,7 +149,8 @@ public class ServiceMessagerie {
     @Transactional
     public Message envoyer(Long conversationId, Long appelantId, String contenu) {
         Conversation conversation = consulter(conversationId, appelantId);
-        depotMessage.marquerLusPour(conversationId, appelantId);
+        verifierEchangesPermis(conversation, appelantId);
+        depotMessage.marquerLusPour(conversationId, appelantId, Instant.now(horloge));
         Utilisateur auteur = depotUtilisateur.getReferenceById(appelantId);
         Message message = depotMessage.saveAndFlush(new Message(conversation, auteur, contenu));
         Conversation gere = depot.findById(conversationId).orElseThrow();
@@ -146,6 +159,35 @@ public class ServiceMessagerie {
         evenements.publishEvent(new MessageEnvoye(message.getId(), conversationId, destinataire.getId()));
         message.getAuteur().getPseudo();
         return message;
+    }
+
+    /**
+     * Accusé de lecture explicite, sans répondre : marque lus les messages reçus par
+     * l'appelant. Consulter une conversation ne marque rien ({@code GET} reste sûr).
+     */
+    @Transactional
+    public void marquerLus(Long conversationId, Long appelantId, VersionAttendue attendue) {
+        Conversation conversation = consulter(conversationId, appelantId);
+        attendue.verifier(conversation.getVersion());
+        depotMessage.marquerLusPour(conversationId, appelantId, Instant.now(horloge));
+    }
+
+    /**
+     * Règle du blocage : aucune nouvelle conversation ni aucun nouveau message entre deux membres
+     * dont l'un a bloqué l'autre ; une conversation existante reste lisible. Un compte suspendu
+     * ne reçoit plus de message non plus.
+     *
+     * @throws AccesRefuseException ({@code 403}) si un blocage existe, dans un sens ou dans l'autre,
+     *                              ou si l'interlocuteur est suspendu
+     */
+    private void verifierEchangesPermis(Conversation conversation, Long appelantId) {
+        if (!conversation.interlocuteurDe(appelantId).isActif()) {
+            throw new AccesRefuseException("Ce compte est suspendu : vous ne pouvez plus lui écrire");
+        }
+        if (echangesBloques(conversation, appelantId)) {
+            throw new AccesRefuseException("Vous ne pouvez plus échanger de messages avec ce membre : "
+                    + "l'un de vous a bloqué l'autre");
+        }
     }
 
     private static Conversation charger(Conversation conversation) {

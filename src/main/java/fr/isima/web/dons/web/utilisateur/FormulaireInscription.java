@@ -1,6 +1,7 @@
 package fr.isima.web.dons.web.utilisateur;
 
 import fr.isima.web.dons.domaine.Utilisateur;
+import fr.isima.web.dons.web.support.OctetsMax;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
@@ -24,9 +25,10 @@ public class FormulaireInscription {
     @Size(max = 254)
     private String email;
 
-    /** BCrypt ne prend en compte que les 72 premiers octets. */
+    /** BCrypt refuse un mot de passe de plus de 72 octets : la limite porte aussi sur l'encodage UTF-8. */
     @NotBlank
     @Size(min = 8, max = 72, message = "8 à 72 caractères")
+    @OctetsMax(72)
     private String motDePasse;
 
     @NotBlank

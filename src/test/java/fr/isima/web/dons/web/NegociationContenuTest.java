@@ -11,6 +11,7 @@ import fr.isima.web.dons.service.ServiceFavori;
 import fr.isima.web.dons.service.ServiceUtilisateur;
 import fr.isima.web.dons.web.annonce.AssembleurAnnonce;
 import fr.isima.web.dons.web.annonce.ControleurAnnonce;
+import fr.isima.web.dons.web.moderation.Moderation;
 import fr.isima.web.dons.web.support.FormatDates;
 import fr.isima.web.dons.web.support.Navigation;
 import org.junit.jupiter.api.BeforeEach;
@@ -38,25 +39,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Une URL, plusieurs représentations, choisies par {@code Accept} uniquement. */
 @WebMvcTest(ControleurAnnonce.class)
-@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class})
+@Import({AssembleurAnnonce.class, FormatDates.class, Navigation.class, Moderation.class})
 class NegociationContenuTest extends TrancheWebBase {
 
     @MockitoBean
     private ServiceAnnonce service;
+
+    @MockitoBean
+    private fr.isima.web.dons.service.ServiceCategorie serviceCategorie;
     @MockitoBean
     private ServiceFavori serviceFavori;
     @MockitoBean
     private ServiceUtilisateur serviceUtilisateur;
+    @MockitoBean
+    private fr.isima.web.dons.service.ServiceAvis serviceAvis;
 
     @BeforeEach
     void preparer() {
         Annonce annonce = avecId(new Annonce(utilisateur(1, "marie"), "Vélo de ville", "Cadre acier, freins à changer",
-                Etat.A_REPARER, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE), 42L);
+                Etat.A_REPARER, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, categorie(1, "Divers")), 42L);
         annonce.changerStatut(StatutAnnonce.PUBLIEE, Instant.parse("2026-11-20T09:12:00Z"));
         ReflectionTestUtils.setField(annonce, "version", 0L);
         when(service.consulter(eq(42L), any())).thenReturn(annonce);
         when(service.versionConsultable(eq(42L), any())).thenReturn(
-                new VersionAnnonce(42L, 0L, Instant.parse("2026-11-21T14:03:00Z"), StatutAnnonce.PUBLIEE, 1L));
+                new VersionAnnonce(42L, 0L, Instant.parse("2026-11-21T14:03:00Z"), StatutAnnonce.PUBLIEE, 1L, 0L));
     }
 
     @Test

@@ -1,6 +1,7 @@
 package fr.isima.web.dons.unitaire;
 
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.MotCle;
@@ -138,6 +139,6 @@ class CycleDeVieTest {
     private static Annonce nouvelleAnnonce() {
         Utilisateur donneur = new Utilisateur("marie", "marie@exemple.fr", "hash", "Marie");
         return new Annonce(donneur, "Vélo de ville", "Cadre acier, freins à changer",
-                Etat.A_REPARER, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE);
+                Etat.A_REPARER, new Zone("63000", "Clermont-Ferrand"), ModeRemise.MAIN_PROPRE, new Categorie("Divers", null, null));
     }
 }

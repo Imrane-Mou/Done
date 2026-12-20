@@ -4,8 +4,10 @@ spring:
   jpa:
     # Aucune session JPA ouverte pendant le rendu de la vue : connexions rendues au plus tôt.
     open-in-view: false
-    # Le schéma provient exclusivement de Flyway, dans tous les profils.
-    hibernate.ddl-auto: none
+    # Le schéma provient exclusivement de Flyway, dans tous les profils ; Hibernate vérifie
+    # au démarrage que les entités lui correspondent (jamais create ni update) : un écart
+    # entre code et migrations empêche le démarrage au lieu d'apparaître en production.
+    hibernate.ddl-auto: validate
     properties:
       # Instant ⇄ TIMESTAMP(6) exprimé en UTC (identique en H2 et PostgreSQL).
       hibernate.jdbc.time_zone: UTC
@@ -31,6 +33,9 @@ spring:
   web.locale: fr
   web.locale-resolver: fixed
   threads.virtual.enabled: true
+  # L'exécuteur des notifications (ConfigurationNotifications) est un Executor : sans « force »,
+  # Spring Boot renoncerait au sien (applicationTaskExecutor, fils virtuels).
+  task.execution.mode: force
   # Envoi de photos par formulaire : 2 Mo par photo (Photo.TAILLE_MAX). Seuil d'écriture
   # sur disque au-dessus de la taille maximale : un envoi reste en mémoire, aucun
   # fichier temporaire n'est créé sur l'instance.
@@ -38,11 +43,20 @@ spring:
     max-file-size: 2MB
     max-request-size: 3MB
     file-size-threshold: 4MB
+  # Délais SMTP bornés (ms) : un serveur de courrier muet ne bloque pas indéfiniment un fil
+  # de notification (JavaMail attend sans limite par défaut).
+  mail.properties:
+    mail.smtp.connectiontimeout: 5000
+    mail.smtp.timeout: 5000
+    mail.smtp.writetimeout: 5000
 
 server:
   port: ${PORT:8080}
   servlet.context-path: ${CONTEXTE:}
-  forward-headers-strategy: framework
+  # En-têtes X-Forwarded-* : appliqués par FiltreMandataire, pour les seuls mandataires de
+  # confiance (app.proxy.adresses-de-confiance), et non par le filtre de Spring Boot qui
+  # croirait n'importe quel client.
+  forward-headers-strategy: none
   shutdown: graceful
   # Un envoi refusé (413) est lu jusqu'au bout plutôt que de couper la connexion :
   # le navigateur affiche la page d'erreur au lieu d'une « connexion réinitialisée ».
@@ -52,7 +66,8 @@ server:
     mime-types: text/html,text/css,application/json,application/hal+json,application/prs.hal-forms+json
 
 management:
-  endpoints.web.exposure.include: health,info
+  # health et info : publics (sondes) ; metrics : rôle ADMIN (ConfigurationSecurite).
+  endpoints.web.exposure.include: health,info,metrics
   # /actuator/health/liveness et /actuator/health/readiness : sondes du répartiteur de charge.
   endpoint.health.probes.enabled: true
   info.env.enabled: true
@@ -67,6 +82,14 @@ info:
 logging.level.org.hibernate.orm.incubating: error
 
 app:
+  # Mandataires inverses dont les en-têtes X-Forwarded-* / Forwarded sont appliqués (adresse
+  # directe de la connexion) ; ceux de tout autre client sont supprimés. Par défaut : boucle
+  # locale et réseaux privés ; en production, à restreindre au réseau du répartiteur
+  # (variable APP_PROXY_ADRESSES_DE_CONFIANCE, valeurs séparées par des virgules).
+  proxy:
+    adresses-de-confiance: 127.0.0.0/8, ::1, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, fc00::/7
+  # Origines autorisées à appeler l'API depuis un navigateur (CORS, jeton Bearer, jamais de
+  # cookie) : app.cors.origines-autorisees, ou APP_CORS_ORIGINES_AUTORISEES. Vide : désactivé.
   securite:
     cle-secrete: ${CLE_SECRETE:cle-de-developpement-a-ne-jamais-utiliser-en-production}
     duree-jeton: PT1H
@@ -77,6 +100,8 @@ app:
       blocage: PT5M
       capacite: 10000
   notifications:
+    # Notifications et courriels hors du fil de la requête (false : dans le fil, cf. tests).
+    asynchrones: true
     rattrapage:
       actif: false
       periode: PT5M

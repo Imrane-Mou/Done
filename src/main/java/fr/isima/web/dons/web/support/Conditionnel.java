@@ -9,8 +9,10 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.util.DigestUtils;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.servlet.HandlerMapping;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -44,11 +46,22 @@ import java.util.stream.Collectors;
  * change la représentation (gabarit, feuille de style, liens) change l'ETag, même
  * si les données sont identiques. {@code If-Match} n'en tient pas compte (seule la
  * version compte) : une écriture préparée avant un déploiement reste acceptée.
+ * <p>
+ * Une page HTML servie à un utilisateur connecté contient son jeton CSRF (formulaire
+ * de déconnexion de la barre de navigation, formulaires d'action). Ce jeton est
+ * renouvelé à la connexion et à la déconnexion : l'ETag de la page en dépend donc
+ * (suffixe {@code -c} + empreinte), sinon un {@code 304} ferait réafficher des
+ * formulaires refusés à l'envoi ({@code 403}). {@code Last-Modified}, qui ne peut pas
+ * refléter ce renouvellement, n'est alors pas émis.
  */
 public final class Conditionnel {
 
-    /** {@code "type-id-version[-variante]"} ; les ETag faibles ne valent jamais pour {@code If-Match}. */
-    private static final Pattern ETAG_FORT = Pattern.compile("\"([a-z]+)-(\\d+)-(\\d+)(?:-[a-z0-9-]+)?\"");
+    /**
+     * {@code "type-id-version[-variante]"} ; les ETag faibles ne valent jamais pour {@code If-Match}.
+     * Identifiant et version ont au plus 18 chiffres, ce qui tient toujours dans un {@code long} :
+     * un nombre plus long ne désigne aucune version ({@code 412}) au lieu de provoquer une erreur 500.
+     */
+    private static final Pattern ETAG_FORT = Pattern.compile("\"([a-z]+)-(\\d{1,18})-(\\d{1,18})(?:-[a-z0-9-]+)?\"");
 
     private Conditionnel() {
     }
@@ -132,13 +145,17 @@ public final class Conditionnel {
 
     /**
      * Évalue {@code If-None-Match} puis {@code If-Modified-Since} (RFC 9110 §13.2.2).
-     * ETag et Last-Modified sont posés dans tous les cas ; la politique de cache
+     * ETag et Last-Modified sont posés dans tous les cas (Last-Modified excepté pour la
+     * page HTML d'un utilisateur connecté, cf. la description de la classe) ; la politique de cache
      * l'est aussi sur la réponse {@code 304}, comme l'exige RFC 9110 §15.4.5 (sur
      * une réponse {@code 200}, c'est le contrôleur qui la pose avec le corps).
      */
     public static boolean nonModifie(ServletWebRequest requete, String etag, Instant derniereModif,
                                      CacheControl cache) {
-        boolean nonModifie = requete.checkNotModified(etag, millisecondes(derniereModif));
+        String jetonCsrf = empreinteJetonCsrf(requete.getRequest());
+        boolean nonModifie = jetonCsrf == null
+                ? requete.checkNotModified(etag, millisecondes(derniereModif))
+                : requete.checkNotModified(avecJetonCsrf(etag, jetonCsrf), -1);
         HttpServletResponse reponse = requete.getResponse();
         if (nonModifie && reponse != null && cache != null) {
             reponse.setHeader(HttpHeaders.CACHE_CONTROL, cache.getHeaderValue());
@@ -154,11 +171,36 @@ public final class Conditionnel {
     public static void actualiser(ServletWebRequest requete, String etag, Instant derniereModif) {
         HttpServletResponse reponse = requete.getResponse();
         if (reponse != null) {
-            reponse.setHeader(HttpHeaders.ETAG, etag);
-            if (derniereModif != null) {
+            String jetonCsrf = empreinteJetonCsrf(requete.getRequest());
+            reponse.setHeader(HttpHeaders.ETAG, jetonCsrf == null ? etag : avecJetonCsrf(etag, jetonCsrf));
+            if (derniereModif != null && jetonCsrf == null) {
                 reponse.setDateHeader(HttpHeaders.LAST_MODIFIED, millisecondes(derniereModif));
             }
         }
+    }
+
+    /**
+     * Empreinte du jeton CSRF que contiendra la représentation : page HTML (gestionnaire
+     * qui produit {@code text/html}) d'un utilisateur connecté. {@code null} sinon — une
+     * représentation HAL n'a pas de formulaire, et la page d'un visiteur anonyme n'affiche
+     * aucun formulaire protégé.
+     */
+    private static String empreinteJetonCsrf(HttpServletRequest requete) {
+        if (requete.getUserPrincipal() == null || !produitDuHtml(requete)
+                || !(requete.getAttribute(CsrfToken.class.getName()) instanceof CsrfToken jeton)) {
+            return null;
+        }
+        return DigestUtils.md5DigestAsHex(jeton.getToken().getBytes(StandardCharsets.UTF_8)).substring(0, 8);
+    }
+
+    private static boolean produitDuHtml(HttpServletRequest requete) {
+        return requete.getAttribute(HandlerMapping.PRODUCIBLE_MEDIA_TYPES_ATTRIBUTE) instanceof Set<?> types
+                && types.stream().anyMatch(t -> t instanceof MediaType m && MediaType.TEXT_HTML.equalsTypeAndSubtype(m));
+    }
+
+    /** {@code "annonce-42-7-html-p"} → {@code "annonce-42-7-html-p-c1a2b3c4"} (fort ou faible). */
+    private static String avecJetonCsrf(String etag, String empreinte) {
+        return etag.substring(0, etag.length() - 1) + "-c" + empreinte + "\"";
     }
 
     /** Politique de cache d'une réponse {@code 200} rendue par une vue (pas de {@code ResponseEntity}). */

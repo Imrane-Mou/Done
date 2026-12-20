@@ -151,14 +151,60 @@ class LotTest extends TestFonctionnelBase {
                 .andExpect(jsonPath("$.titre").value("Cuisine complète"));
     }
 
+    /**
+     * {@code DELETE} retire le lot, comme une annonce : il n'existe plus que pour son donneur,
+     * ses annonces redeviennent libres, et les conversations des demandeurs à son sujet, avec
+     * leurs messages, sont conservées. Idempotent.
+     */
     @Test
-    void supprimer_annoncesLiberees() throws Exception {
+    void delete_retireLeLot_annoncesLibereesConversationsConservees() throws Exception {
         String url = creerLot();
+        String conversation = mvc.perform(post("/conversations").header(HttpHeaders.AUTHORIZATION, bearer("paul"))
+                        .contentType(MediaType.APPLICATION_JSON).accept(HAL)
+                        .content("{\"lotId\":" + url.substring(url.lastIndexOf('/') + 1) + "}"))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getHeader(HttpHeaders.LOCATION).replace("http://localhost", "");
+        mvc.perform(post(conversation + "/messages").header(HttpHeaders.AUTHORIZATION, bearer("paul"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"contenu\":\"Toujours disponible ?\"}"))
+                .andExpect(status().isCreated());
 
         mvc.perform(delete(url).header(HttpHeaders.AUTHORIZATION, bearer("marie")).header(HttpHeaders.IF_MATCH, etag(url, "marie")))
                 .andExpect(status().isNoContent());
+        fabrique.synchroniser();
+
         mvc.perform(get(url).accept(HAL)).andExpect(status().isNotFound());
+        mvc.perform(get(url).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.statut").value("RETIRE"))
+                .andExpect(jsonPath("$.nombreAnnonces").value(0));
         assertThat(depotAnnonce.findById(casseroles.getId()).orElseThrow().getLot()).isNull();
+        mvc.perform(get(conversation + "/messages").accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("paul")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$._embedded.messages[0].contenu").value("Toujours disponible ?"));
+
+        mvc.perform(delete(url).header(HttpHeaders.AUTHORIZATION, bearer("marie")).header(HttpHeaders.IF_MATCH, etag(url, "marie")))
+                .andExpect(status().isNoContent());
+    }
+
+    /** Un seul bouton de retrait (le statut RETIRE n'est pas proposé une seconde fois). */
+    @Test
+    void html_retirerLeLot_unSeulBoutonPuis303() throws Exception {
+        String url = creerLot();
+        Cookie cookie = new Cookie("jeton", jetonPour("marie"));
+
+        String page = mvc.perform(get(url).accept(MediaType.TEXT_HTML).cookie(cookie))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(page).doesNotContain("Supprimer le lot");
+        assertThat(page.split("Retirer le lot", -1)).as("occurrences de « Retirer le lot »").hasSize(2);
+
+        mvc.perform(post(url).with(Csrf.jeton()).cookie(cookie).accept(MediaType.TEXT_HTML)
+                        .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                        .param("_method", "DELETE").param("_etag", etag(url, "marie")))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, "/lots?donneur=moi&message=lot-retire"));
+        mvc.perform(get("/lots").queryParam("donneur", "moi").queryParam("message", "lot-retire")
+                        .accept(MediaType.TEXT_HTML).cookie(cookie))
+                .andExpect(content().string(containsString("conversations à son sujet sont conservées")));
     }
 
     @Test

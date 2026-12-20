@@ -158,11 +158,14 @@ public class ControleurLot {
         return representationEcrite(lot, moi, requete);
     }
 
-    /** Suppression du lot ; ses annonces redeviennent libres. */
+    /**
+     * Retrait du lot, comme {@code DELETE /annonces/{id}} : ses annonces redeviennent libres,
+     * les conversations à son sujet sont conservées.
+     */
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> supprimer(@PathVariable Long id, @AuthenticationPrincipal UtilisateurAuthentifie moi,
                                           HttpServletRequest requete) {
-        service.supprimer(id, moi.getId(), Conditionnel.versionAttendue(requete, TYPE, id));
+        service.retirer(id, moi.getId(), Conditionnel.versionAttendue(requete, TYPE, id));
         return ResponseEntity.noContent().build();
     }
 
@@ -307,8 +310,8 @@ public class ControleurLot {
     public ModelAndView supprimerDepuisFormulaire(@PathVariable Long id,
                                                   @AuthenticationPrincipal UtilisateurAuthentifie moi,
                                                   HttpServletRequest requete) {
-        service.supprimer(id, moi.getId(), Conditionnel.versionAttendue(requete, TYPE, id));
-        return Redirections.voirAutre("/lots?donneur=moi&message=lot-supprime");
+        service.retirer(id, moi.getId(), Conditionnel.versionAttendue(requete, TYPE, id));
+        return Redirections.voirAutre("/lots?donneur=moi&message=lot-retire");
     }
 
     @PutMapping(value = "/{id}/annonces/{annonceId}", consumes = MediaType.APPLICATION_FORM_URLENCODED_VALUE)
@@ -384,8 +387,12 @@ public class ControleurLot {
                 .body(assembleur.detail(lot, moi.getId()));
     }
 
+    /** Statuts proposés au donneur (le retrait a son propre bouton, comme pour une annonce). */
     static List<StatutLot> transitionsProposees(StatutLot courant) {
-        return Arrays.stream(StatutLot.values()).filter(courant::peutPasserA).toList();
+        return Arrays.stream(StatutLot.values())
+                .filter(courant::peutPasserA)
+                .filter(cible -> cible != StatutLot.RETIRE)
+                .toList();
     }
 
     private String vueFormulaire(Model modele, UtilisateurAuthentifie moi, Long id, String etag) {

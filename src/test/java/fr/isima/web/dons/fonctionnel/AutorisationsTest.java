@@ -14,8 +14,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import static org.hamcrest.Matchers.allOf;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -24,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /**
  * Autorisations, vérifiées dans les services : anonyme ⇒ 401 sur les écritures ;
- * non-propriétaire ⇒ 403 ; brouillon d'autrui ⇒ 404 ; non-participant ⇒ 403.
+ * non-propriétaire ⇒ 403 ; brouillon, recherche ou conversation d'autrui ⇒ 404.
  */
 class AutorisationsTest extends TestFonctionnelBase {
 
@@ -82,12 +85,54 @@ class AutorisationsTest extends TestFonctionnelBase {
         }
     }
 
+    /**
+     * Refus par défaut conservé : une URL qu'un contrôleur traite exige toujours d'être
+     * connecté (y compris pour une méthode qu'il refuserait), mais une URL qu'aucun ne traite
+     * est introuvable pour tous, plutôt qu'une invitation à se connecter suivie d'un 404.
+     */
+    @Test
+    void anonyme_urlInconnue_404_urlExistante_toujoursAuthentification() throws Exception {
+        mvc.perform(get("/nimporte-quoi").accept(MediaType.TEXT_HTML)).andExpect(status().isNotFound());
+        mvc.perform(get("/moi/inexistant").accept(MediaType.APPLICATION_JSON)).andExpect(status().isNotFound());
+        mvc.perform(json(post("/annonces/" + publiee.getId() + "/inexistant"))).andExpect(status().isNotFound());
+
+        mvc.perform(get("/moi").accept(MediaType.TEXT_HTML))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string(HttpHeaders.LOCATION, containsString("/connexion")));
+        mvc.perform(get("/moi").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        // Méthode que le contrôleur refuserait : l'URL existe.
+        mvc.perform(post("/moi/favoris/" + publiee.getId()).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isUnauthorized());
+        // Point d'accès de supervision (hors des contrôleurs de l'application).
+        mvc.perform(get("/actuator").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+
+        mvc.perform(get("/nimporte-quoi").accept(MediaType.TEXT_HTML).header(HttpHeaders.AUTHORIZATION, bearer("karim")))
+                .andExpect(status().isNotFound());
+    }
+
     @Test
     void anonyme_lecturesPubliques_autorisees() throws Exception {
         for (String url : new String[]{"/", "/annonces", "/annonces/" + publiee.getId(), "/lots", "/lots/" + lot.getId(),
                 "/utilisateurs/marie", "/mots-cles", "/zones"}) {
             mvc.perform(get(url).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk());
         }
+    }
+
+    /**
+     * {@code OPTIONS} décrit les méthodes d'une ressource ({@code Allow}) sans rien exécuter ni
+     * exposer : il est public, y compris sur une ressource protégée.
+     */
+    @Test
+    void options_public_200AvecAllow() throws Exception {
+        mvc.perform(options("/annonces/" + publiee.getId()))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ALLOW,
+                        allOf(containsString("GET"), containsString("PUT"), containsString("PATCH"), containsString("DELETE"))));
+        mvc.perform(options("/moi"))
+                .andExpect(status().isOk())
+                .andExpect(header().string(HttpHeaders.ALLOW, allOf(containsString("GET"), containsString("PATCH"))));
+        mvc.perform(options("/conversations/" + conversation).header(HttpHeaders.AUTHORIZATION, bearer("karim")))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -140,17 +185,17 @@ class AutorisationsTest extends TestFonctionnelBase {
     }
 
     @Test
-    void conversation_nonParticipant_403() throws Exception {
+    void conversation_nonParticipant_404() throws Exception {
         String karim = bearer("karim");
         mvc.perform(get("/conversations/" + conversation).accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, karim))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         mvc.perform(get("/conversations/" + conversation + "/messages").accept(MediaType.APPLICATION_JSON)
                         .header(HttpHeaders.AUTHORIZATION, karim))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         mvc.perform(post("/conversations/" + conversation + "/messages").header(HttpHeaders.AUTHORIZATION, karim)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"contenu\":\"Intrus\"}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isNotFound());
         for (String participant : new String[]{"marie", "lucie"}) {
             mvc.perform(get("/conversations/" + conversation).accept(MediaType.APPLICATION_JSON)
                             .header(HttpHeaders.AUTHORIZATION, bearer(participant)))

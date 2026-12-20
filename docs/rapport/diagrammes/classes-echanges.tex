@@ -1,0 +1,69 @@
+% Diagramme de classes du domaine (UML), 2/2 : échanges entre membres et confiance.
+% Mêmes conventions que classes.tex. Annonce et Lot, détaillées dans le premier diagramme,
+% ne figurent ici que par leur nom ; les références vers Utilisateur sont notées en attribut.
+% Grille de 3 colonnes (x = 0, 7, 14) et 2 rangées. Aucun trait ne croise un autre.
+\begin{tikzpicture}[
+    font=\footnotesize,
+    classe/.style={draw, fill=blue!5, inner xsep=0pt, inner ysep=2pt, anchor=north},
+    nomseul/.style={draw, fill=blue!5, anchor=north, minimum width=3cm, minimum height=6mm, font=\footnotesize\bfseries},
+    nav/.style={thick, -{Straight Barb[length=1.8mm, width=2.6mm]}},
+    note/.style={align=left, inner xsep=4pt, inner ysep=2.4mm, font=\scriptsize},
+    m/.style={font=\scriptsize, inner sep=1.5pt},
+    r/.style={font=\scriptsize\itshape, inner sep=1.5pt}]
+  \renewcommand{\arraystretch}{1}
+  \def\classe#1#2#3#4#5{\node[classe] (#1) at (#2) {%
+    \begin{tabular}{@{\hspace{3pt}}p{4.7cm}@{\hspace{3pt}}}
+      \multicolumn{1}{@{\hspace{3pt}}c@{\hspace{3pt}}}{#3}\\\hline #4\\\hline #5
+    \end{tabular}};}
+  \def\donnee#1#2#3#4{\node[classe] (#1) at (#2) {%
+    \begin{tabular}{@{\hspace{3pt}}p{4.7cm}@{\hspace{3pt}}}
+      \multicolumn{1}{@{\hspace{3pt}}c@{\hspace{3pt}}}{#3}\\\hline #4
+    \end{tabular}};}
+  \coordinate (cA) at (0,0);
+  \coordinate (cB) at (7,0);
+  \coordinate (cC) at (14,0);
+
+  % ---- rangée 1
+  \classe{Msg}{cA}{\textbf{Message}}
+    {auteur : Utilisateur\\contenu : String\\dateEnvoi : Instant\\lu : boolean\\dateLecture : Instant [0..1]}
+    {marquerLu(Instant)}
+  \classe{C}{cB}{\textbf{Conversation}}
+    {initiateur : Utilisateur\\destinataire : Utilisateur\\dateCreation : Instant\\dernierMessageLe : Instant}
+    {\underline{surAnnonce(…)}\\\underline{surLot(…)}\\aPourParticipant(Long) : boolean\\interlocuteurDe(Long) : Utilisateur\\noterMessage(Instant)}
+  \node[nomseul] (L) at (cC) {Lot};
+  \node[nomseul] (A) at ([yshift=-22mm]cC) {Annonce};
+
+  % ---- rangée 2
+  \path (C.south) ++(0,-1.6) coordinate (r2);
+  \donnee{B}{cA |- r2}{\textbf{BlocageUtilisateur}}
+    {id : BlocageId\\bloqueur : Utilisateur\\bloque : Utilisateur\\dateBlocage : Instant}
+  \classe{Av}{cB |- r2}{\textbf{Avis}}
+    {note : int\\commentaire : String\\dateCreation : Instant\\auteur : Utilisateur\\destinataire : Utilisateur}
+    {\underline{surDon(…) : Avis}\\\underline{estEvaluable(Annonce) : boolean}\\\underline{autrePartie(Annonce, Long) : Utilisateur}}
+  \classe{S}{cC |- r2}{\textbf{Signalement}}
+    {motif : MotifSignalement\\description : String\\statut : StatutSignalement\\dateCreation : Instant\\dateTraitement : Instant [0..1]\\auteur : Utilisateur\\utilisateurSignale : Utilisateur [0..1]\\administrateurTraitant : Utilisateur [0..1]\\enAttente : Boolean}
+    {\underline{surAnnonce(…)}\\\underline{surUtilisateur(…)}\\traiter(…) : boolean\\estAuteur(Long) : boolean\\concerneUneAnnonce() : boolean}
+
+  % ---- associations (multiplicité et rôle du côté de la classe désignée)
+  \draw[nav] (Msg.east) -- node[m, below, pos=0.12]{*} node[r, above, pos=0.48]{conversation}
+      node[m, below, pos=0.88]{1} (Msg.east -| C.west);
+  \draw[nav] (L.west -| C.east) -- node[m, below, pos=0.1]{*} node[r, above, pos=0.78]{lot}
+      node[m, below, pos=0.88]{0..1} (L.west);
+  \draw[nav] (A.west -| C.east) -- node[m, below, pos=0.1]{*} node[r, above, pos=0.74]{annonce}
+      node[m, below, pos=0.88]{0..1} (A.west);
+  % Contrainte {xor} : une conversation porte sur une annonce ou sur un lot (CHECK en base).
+  \path (L.west -| C.east) ++(0.9,0) coordinate (x1);
+  \draw[dashed] (x1) -- node[m, right]{\{xor\}} (x1 |- A.west);
+  \draw[nav] ([xshift=-7mm]Av.north east) -- node[m, right, pos=0.08]{*}
+      node[r, below right, pos=0.62]{annonce} node[m, right, pos=0.88]{1} ([xshift=4mm]A.south west);
+  \draw[nav] (S.north) -- node[m, right, pos=0.1]{*} node[r, right, pos=0.6]{annonce}
+      node[m, right, pos=0.88]{0..1} (S.north |- A.south);
+
+  % Note UML (coin replié) : la cible d'un signalement.
+  \node[note, anchor=north] (nS) at ([yshift=-7mm]S.south)
+    {\{annonce xor utilisateurSignale\}\\(CHECK en base)};
+  \draw (nS.north west) -- ([xshift=-2mm]nS.north east) -- ([yshift=-2mm]nS.north east)
+        -- (nS.south east) -- (nS.south west) -- cycle;
+  \draw ([xshift=-2mm]nS.north east) |- ([yshift=-2mm]nS.north east);
+  \draw[dashed] (nS.north) -- (S.south);
+\end{tikzpicture}

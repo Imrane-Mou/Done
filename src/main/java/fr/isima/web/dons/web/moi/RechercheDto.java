@@ -6,6 +6,7 @@ import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.RechercheSauvegardee;
+import fr.isima.web.dons.web.categorie.ArbreCategories;
 import org.springframework.hateoas.server.core.Relation;
 
 import java.time.Instant;
@@ -30,6 +31,7 @@ public record RechercheDto(
         ModeRemise modeRemise,
         Set<String> motsCles,
         Boolean uniquementEnLot,
+        Long categorie,
         boolean notificationsActivees,
         Instant dateCreation,
         Instant dateModification
@@ -39,15 +41,19 @@ public record RechercheDto(
         CritereRecherche c = recherche.getCriteres();
         return new RechercheDto(recherche.getId(), recherche.getNom(), c.getTexte(), c.getCodePostal(),
                 c.getDepartement(), c.getEtats(), c.getModeRemise(), c.getMotsCles(), c.getUniquementEnLot(),
-                recherche.isNotificationsActivees(), recherche.getDateCreation(), recherche.getDateModification());
+                c.getCategorie(), recherche.isNotificationsActivees(), recherche.getDateCreation(), recherche.getDateModification());
     }
 
-    /** Résumé lisible des critères, pour l'interface HTML. */
+    /** Résumé lisible des critères, pour l'interface HTML ; {@code categories} donne le nom de la catégorie. */
     @JsonIgnore
-    public String resume() {
+    public String resume(ArbreCategories categories) {
         List<String> parties = new ArrayList<>();
         if (texte != null) {
             parties.add("« " + texte + " »");
+        }
+        if (categorie != null) {
+            String nom = categories == null ? null : categories.nom(categorie);
+            parties.add("catégorie : " + (nom == null ? "n° " + categorie : nom));
         }
         if (departement != null) {
             parties.add("département " + departement);

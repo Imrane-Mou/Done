@@ -41,6 +41,13 @@ public class Message extends EntiteBase {
     @Column(nullable = false)
     private boolean lu;
 
+    /**
+     * Instant de la lecture par le destinataire (accusé de lecture daté). {@code null} pour
+     * un message non lu, ou lu avant la migration V6 (date inconnue).
+     */
+    @Column(name = "date_lecture")
+    private Instant dateLecture;
+
     /** Réservé à JPA. */
     protected Message() {
     }
@@ -54,8 +61,12 @@ public class Message extends EntiteBase {
         this.contenu = contenu == null ? null : contenu.strip();
     }
 
-    public void marquerLu() {
-        this.lu = true;
+    /** Sans effet si le message est déjà lu : la première lecture seule est datée. */
+    public void marquerLu(Instant maintenant) {
+        if (!lu) {
+            this.lu = true;
+            this.dateLecture = Objects.requireNonNull(maintenant, "maintenant");
+        }
     }
 
     public Conversation getConversation() {
@@ -76,5 +87,9 @@ public class Message extends EntiteBase {
 
     public boolean isLu() {
         return lu;
+    }
+
+    public Instant getDateLecture() {
+        return dateLecture;
     }
 }

@@ -109,6 +109,21 @@ class NotificationTest extends TestFonctionnelSansTransaction {
     }
 
     @Test
+    void compteSuspendu_aucuneNotification() throws Exception {
+        Long lucie = enTransaction(() -> {
+            Utilisateur compte = depotUtilisateur.findByPseudo("lucie").orElseThrow();
+            compte.suspendre();
+            return compte.getId();
+        });
+
+        String url = publierVelo("PUBLIEE");
+        assertThat(compter("notification")).as("seule la recherche de Lucie correspondait").isZero();
+        Long annonce = Long.valueOf(url.substring(url.lastIndexOf('/') + 1));
+        assertThat(serviceNotification.notifierReservation(annonce, lucie)).isFalse();
+        assertThat(compter("notification")).isZero();
+    }
+
+    @Test
     void annonceNeCorrespondantPas_aucuneNotification() throws Exception {
         mvc.perform(post("/annonces").header(HttpHeaders.AUTHORIZATION, bearer("marie"))
                         .contentType(MediaType.APPLICATION_JSON)

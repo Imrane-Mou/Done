@@ -67,6 +67,12 @@ public final class SpecificationsAnnonce {
                 Path<Object> lot = racine.get("lot");
                 predicats.add(c.getUniquementEnLot() ? cb.isNotNull(lot) : cb.isNull(lot));
             }
+            if (c.getCategorie() != null) {
+                // La catégorie elle-même ou l'une de ses sous-catégories (deux niveaux au plus).
+                Path<Object> categorie = racine.get("categorie");
+                predicats.add(cb.or(cb.equal(categorie.get("id"), c.getCategorie()),
+                        cb.equal(categorie.get("parent").get("id"), c.getCategorie())));
+            }
             return cb.and(predicats.toArray(Predicate[]::new));
         };
     }

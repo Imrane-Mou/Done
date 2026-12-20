@@ -1,6 +1,7 @@
 package fr.isima.web.dons;
 
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.CritereRecherche;
 import fr.isima.web.dons.domaine.Etat;
 import fr.isima.web.dons.domaine.Lot;
@@ -71,6 +72,24 @@ public class FabriqueDonnees {
         return lot;
     }
 
+    /** « Divers » (identifiant 1), créée par la migration V6. */
+    public Categorie categorieParDefaut() {
+        return em.find(Categorie.class, Categorie.ID_PAR_DEFAUT);
+    }
+
+    /** Catégorie créée par la migration V6, désignée par son nom. */
+    public Categorie categorie(String nom) {
+        return em.createQuery("select c from Categorie c where c.nom = :nom", Categorie.class)
+                .setParameter("nom", nom).getSingleResult();
+    }
+
+    /** Nouvelle catégorie (racine si {@code parent} est {@code null}). */
+    public Categorie nouvelleCategorie(String nom, Categorie parent) {
+        Categorie categorie = new Categorie(nom, null, parent);
+        em.persist(categorie);
+        return categorie;
+    }
+
     public RechercheSauvegardee recherche(Utilisateur proprietaire, String nom, CritereRecherche criteres) {
         RechercheSauvegardee recherche = new RechercheSauvegardee(proprietaire, nom, criteres, Instant.now());
         em.persist(recherche);
@@ -100,6 +119,7 @@ public class FabriqueDonnees {
         private Instant datePublication = Instant.parse("2026-11-20T09:00:00Z");
         private final List<String> motsCles = new ArrayList<>();
         private Lot lot;
+        private Categorie categorie;
 
         private ConstructeurAnnonce(Utilisateur donneur) {
             this.donneur = donneur;
@@ -150,8 +170,16 @@ public class FabriqueDonnees {
             return this;
         }
 
+        public ConstructeurAnnonce categorie(Categorie categorie) {
+            this.categorie = categorie;
+            return this;
+        }
+
         public Annonce enregistrer() {
-            Annonce annonce = new Annonce(donneur, titre, description, etat, zone, modeRemise);
+            if (categorie == null) {
+                categorie = categorieParDefaut();
+            }
+            Annonce annonce = new Annonce(donneur, titre, description, etat, zone, modeRemise, categorie);
             motsCles.forEach(m -> annonce.ajouterMotCle(motCle(m)));
             appliquerStatut(annonce);
             em.persist(annonce);

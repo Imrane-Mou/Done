@@ -9,7 +9,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
-import jakarta.persistence.FetchType;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.Table;
 import jakarta.validation.Valid;
@@ -86,7 +85,16 @@ public class Utilisateur extends EntiteBase {
     @Column(name = "version_compte", nullable = false)
     private int versionCompte;
 
-    @ElementCollection(fetch = FetchType.EAGER)
+    /** Faux pour un compte suspendu par la modération : connexion et jetons refusés. */
+    @Column(nullable = false)
+    private boolean actif = true;
+
+    /**
+     * Chargés à la demande : afficher le donneur d'une annonce ou l'auteur d'un message n'a
+     * pas besoin de ses rôles. L'authentification les charge avec le compte
+     * ({@code DepotUtilisateur.findAvecRolesByPseudo}).
+     */
+    @ElementCollection
     @CollectionTable(name = "utilisateur_role", joinColumns = @JoinColumn(name = "utilisateur_id"))
     @Enumerated(EnumType.STRING)
     @Column(name = "role", nullable = false, length = 20)
@@ -112,6 +120,17 @@ public class Utilisateur extends EntiteBase {
         this.versionCompte++;
     }
 
+    /**
+     * Suspension par la modération : le compte ne peut plus se connecter, et les jetons
+     * déjà émis sont révoqués (comme après un changement de mot de passe).
+     */
+    public void suspendre() {
+        if (actif) {
+            this.actif = false;
+            this.versionCompte++;
+        }
+    }
+
     public void modifierProfil(String nomAffichage, Zone zoneDefaut) {
         if (nomAffichage != null) {
             this.nomAffichage = nomAffichage.strip();
@@ -125,6 +144,11 @@ public class Utilisateur extends EntiteBase {
 
     public void ajouterRole(Role role) {
         roles.add(role);
+    }
+
+    /** Administrateur : gère les catégories et traite les signalements. */
+    public boolean estAdministrateur() {
+        return roles.contains(Role.ADMIN);
     }
 
     public String getPseudo() {
@@ -161,6 +185,10 @@ public class Utilisateur extends EntiteBase {
 
     public int getVersionCompte() {
         return versionCompte;
+    }
+
+    public boolean isActif() {
+        return actif;
     }
 
     public Set<Role> getRoles() {

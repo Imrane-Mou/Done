@@ -32,6 +32,8 @@
         </div>
 
         <dl class="caracteristiques">
+            <dt>Catégorie</dt>
+            <dd><a th:href="@{/annonces(categorie=${annonce.categorieId})}" th:text="${categorie}">Meubles</a></dd>
             <dt>État</dt>
             <dd th:text="${annonce.etatLibelle}">Bon état</dd>
             <dt>Lieu</dt>
@@ -78,6 +80,35 @@
                 th:text="${annonce.enFavori} ? '★ Retirer des favoris' : '☆ Ajouter aux favoris'">☆ Ajouter aux favoris</button>
     </form>
 
+    <!-- Signaler l'annonce (membre connecté, autre que le donneur) : POST /annonces/{id}/signalements. -->
+    <th:block th:if="${annonce.enFavori != null and !estDonneur}">
+        <details th:replace="~{fragments/signalement :: formulaire(@{/annonces/{id}/signalements(id=${annonce.id})}, 'Signaler cette annonce')}"></details>
+    </th:block>
+
+    <!-- Après le don, chaque partie évalue l'autre une fois : POST /annonces/{id}/avis, comme l'API. -->
+    <section th:if="${peutEvaluer}" class="evaluation" aria-labelledby="titre-evaluation">
+        <h2 id="titre-evaluation" th:text="${estDonneur} ? 'Évaluer le bénéficiaire' : 'Évaluer le donneur'">Évaluer le donneur</h2>
+        <form th:action="@{/annonces/{id}/avis(id=${annonce.id})}" method="post" class="formulaire">
+            <div class="champ">
+                <label for="note-avis">Note</label>
+                <select id="note-avis" name="note" required>
+                    <option value="">— Choisir —</option>
+                    <option value="5">5 sur 5 — excellent</option>
+                    <option value="4">4 sur 5 — très bien</option>
+                    <option value="3">3 sur 5 — correct</option>
+                    <option value="2">2 sur 5 — décevant</option>
+                    <option value="1">1 sur 5 — mauvaise expérience</option>
+                </select>
+            </div>
+            <div class="champ">
+                <label for="commentaire-avis">Commentaire <small>(facultatif)</small></label>
+                <textarea id="commentaire-avis" name="commentaire" rows="3" maxlength="1000"></textarea>
+            </div>
+            <p class="carte-meta">Votre avis sera public sur son profil et ne pourra plus être modifié.</p>
+            <button type="submit" class="bouton">Publier l'avis</button>
+        </form>
+    </section>
+
     <!-- Actions du donneur : mêmes URL et méthodes HTTP que l'API (_method), même contrôle de version (_etag). -->
     <section class="actions" th:if="${estDonneur}" aria-label="Gérer l'annonce">
         <h2>Gérer l'annonce</h2>
@@ -91,12 +122,16 @@
                    autocomplete="off" placeholder="Réserver pour… (pseudo)" aria-label="Réserver pour (pseudo, facultatif)">
             <button type="submit" class="bouton secondaire" th:text="#{'action.statut.' + ${statut}}">Publier</button>
         </form>
-        <form th:if="${annonce.statut.name() != 'RETIREE'}" th:action="@{/annonces/{id}(id=${annonce.id})}"
-              method="post" class="en-ligne">
-            <input type="hidden" name="_method" value="DELETE">
-            <input type="hidden" name="_etag" th:value="${etag}">
-            <button type="submit" class="bouton danger">Retirer l'annonce</button>
-        </form>
+        <!-- Actions irréversibles : confirmées en ouvrant un <details>, sans script. -->
+        <details class="confirmation" th:if="${annonce.statut.name() != 'RETIREE'}">
+            <summary class="bouton danger">Retirer l'annonce</summary>
+            <form th:action="@{/annonces/{id}(id=${annonce.id})}" method="post">
+                <input type="hidden" name="_method" value="DELETE">
+                <input type="hidden" name="_etag" th:value="${etag}">
+                <span>Le retrait est définitif : l'annonce ne sera plus proposée.</span>
+                <button type="submit" class="bouton danger">Confirmer le retrait</button>
+            </form>
+        </details>
     </section>
 
     <!-- Photos du donneur : POST multipart / DELETE sur /annonces/{id}/photos, comme l'API. -->
@@ -106,10 +141,13 @@
             <li th:each="photo, etat : ${annonce.photos}">
                 <img th:src="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}" loading="lazy"
                      th:alt="${etat.first} ? 'Photo principale' : |Photo ${etat.count}|" alt="Photo">
-                <form th:action="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}" method="post">
-                    <input type="hidden" name="_method" value="DELETE">
-                    <button type="submit" class="bouton danger petit">Supprimer</button>
-                </form>
+                <details class="confirmation">
+                    <summary class="bouton danger petit">Supprimer</summary>
+                    <form th:action="@{/annonces/{id}/photos/{photo}(id=${annonce.id},photo=${photo})}" method="post">
+                        <input type="hidden" name="_method" value="DELETE">
+                        <button type="submit" class="bouton danger petit">Confirmer</button>
+                    </form>
+                </details>
             </li>
         </ul>
         <!-- Jeton CSRF aussi dans l'URL : si la photo dépasse la taille admise, le corps

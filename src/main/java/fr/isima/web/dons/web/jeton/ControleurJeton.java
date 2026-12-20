@@ -58,7 +58,9 @@ public class ControleurJeton {
 
     /**
      * Corps JSON : un site tiers ne peut pas en émettre sans requête de contrôle CORS
-     * préalable (type non « simple »), refusée faute d'origine autorisée ; exemptées de CSRF.
+     * préalable (type non « simple »), refusée faute d'origine autorisée ; une origine de
+     * {@code app.cors.origines-autorisees} n'obtient jamais l'envoi des cookies
+     * (pas d'{@code Access-Control-Allow-Credentials}). Exemptées de CSRF.
      */
     public static final RequestMatcher MATCHER_JSON = requete ->
             requete.getContentType() != null && TypesMedias.estJson(requete.getContentType());

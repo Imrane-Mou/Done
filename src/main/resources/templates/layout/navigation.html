@@ -6,6 +6,7 @@
         <a class="marque" th:href="@{/}">Plateforme de dons</a>
         <ul class="menu">
             <li th:with="actif=${@navigation.dans('/annonces')}"><a th:href="@{/annonces}" th:aria-current="${actif} ? 'page'">Annonces</a></li>
+            <li th:with="actif=${@navigation.dans('/categories')}"><a th:href="@{/categories}" th:aria-current="${actif} ? 'page'">Catégories</a></li>
             <li th:with="actif=${@navigation.dans('/lots')}"><a th:href="@{/lots}" th:aria-current="${actif} ? 'page'">Lots</a></li>
             <th:block sec:authorize="isAuthenticated()">
                 <li th:with="actif=${@navigation.sur('/moi')}"><a th:href="@{/moi}" th:aria-current="${actif} ? 'page'">Mon espace</a></li>
@@ -13,6 +14,8 @@
                 <li th:with="actif=${@navigation.dans('/moi/recherches')}"><a th:href="@{/moi/recherches}" th:aria-current="${actif} ? 'page'">Recherches</a></li>
                 <li th:with="actif=${@navigation.dans('/conversations')}"><a th:href="@{/conversations}" th:aria-current="${actif} ? 'page'">Messages</a></li>
                 <li th:with="actif=${@navigation.dans('/moi/notifications')}"><a th:href="@{/moi/notifications}" th:aria-current="${actif} ? 'page'">Notifications</a></li>
+                <li sec:authorize="hasRole('ADMIN')" th:with="actif=${@navigation.dans('/signalements')}">
+                    <a th:href="@{/signalements(statut='EN_ATTENTE')}" th:aria-current="${actif} ? 'page'">Modération</a></li>
                 <li><a class="bouton" th:href="@{/annonces/nouvelle}">Donner un objet</a></li>
                 <li>
                     <form th:action="@{/jetons}" method="post" class="en-ligne">

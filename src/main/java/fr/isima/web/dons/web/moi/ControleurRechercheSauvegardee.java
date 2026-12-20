@@ -7,8 +7,10 @@ import fr.isima.web.dons.domaine.ModeRemise;
 import fr.isima.web.dons.domaine.RechercheSauvegardee;
 import fr.isima.web.dons.securite.UtilisateurAuthentifie;
 import fr.isima.web.dons.service.DoublonException;
+import fr.isima.web.dons.service.ServiceCategorie;
 import fr.isima.web.dons.service.ServiceRecherche;
 import fr.isima.web.dons.service.VersionAttendue;
+import fr.isima.web.dons.web.categorie.ArbreCategories;
 import fr.isima.web.dons.web.support.Conditionnel;
 import fr.isima.web.dons.web.support.LiensRecherche;
 import fr.isima.web.dons.web.support.PageDto;
@@ -68,9 +70,11 @@ public class ControleurRechercheSauvegardee {
     private static final Sort TRI = Sort.by(Sort.Order.asc("nom"));
 
     private final ServiceRecherche service;
+    private final ServiceCategorie serviceCategorie;
 
-    public ControleurRechercheSauvegardee(ServiceRecherche service) {
+    public ControleurRechercheSauvegardee(ServiceRecherche service, ServiceCategorie serviceCategorie) {
         this.service = service;
+        this.serviceCategorie = serviceCategorie;
     }
 
     // ================================================================== HAL
@@ -168,14 +172,18 @@ public class ControleurRechercheSauvegardee {
                             @AuthenticationPrincipal UtilisateurAuthentifie moi, Model modele,
                             ServletWebRequest requete) {
         Page<RechercheSauvegardee> page = lister(pagination, moi);
+        // Les résumés nomment la catégorie : les catégories entrent dans l'ETag.
+        ArbreCategories categories = ArbreCategories.de(serviceCategorie.toutes());
         if (Conditionnel.nonModifie(requete,
-                Conditionnel.etagCollection(page, MediaType.TEXT_HTML, Conditionnel.requeteNormalisee(requete.getRequest())),
+                Conditionnel.etagCollection(page, MediaType.TEXT_HTML,
+                        Conditionnel.requeteNormalisee(requete.getRequest()) + "|categories=" + categories.empreinte()),
                 Conditionnel.derniereModification(page, RechercheSauvegardee::getDateModification),
                 ConfigurationCache.PRIVE)) {
             return null;
         }
         Conditionnel.cache(requete, ConfigurationCache.PRIVE);
-        modele.addAttribute("recherches", page.map(RechercheDto::de).getContent())
+        modele.addAttribute("categories", categories)
+                .addAttribute("recherches", page.map(RechercheDto::de).getContent())
                 .addAttribute("etags", page.map(r -> etag(r, MediaType.TEXT_HTML)).getContent())
                 .addAttribute("page", PageDto.de(page));
         return "moi/recherches";
@@ -194,12 +202,15 @@ public class ControleurRechercheSauvegardee {
     public String detailHtml(@PathVariable Long id, @AuthenticationPrincipal UtilisateurAuthentifie moi,
                              Model modele, ServletWebRequest requete) {
         RechercheSauvegardee recherche = service.consulter(id, moi.getId());
-        String etag = etag(recherche, MediaType.TEXT_HTML);
+        ArbreCategories categories = ArbreCategories.de(serviceCategorie.toutes());
+        // Le sélecteur de catégorie fait partie de la page ; l'ETag reste utilisable comme If-Match.
+        String etag = Conditionnel.etagRessource(TYPE, recherche.getId(), recherche.getVersion(),
+                "html-c" + categories.empreinte());
         if (Conditionnel.nonModifie(requete, etag, recherche.getDateModification(), ConfigurationCache.PRIVE)) {
             return null;
         }
         Conditionnel.cache(requete, ConfigurationCache.PRIVE);
-        modele.addAttribute("formulaire", FormulaireRecherche.depuis(recherche));
+        modele.addAttribute("formulaire", FormulaireRecherche.depuis(recherche)).addAttribute("categories", categories);
         return vueFormulaire(modele, id, etag);
     }
 
@@ -302,14 +313,17 @@ public class ControleurRechercheSauvegardee {
                 linkTo(ControleurRechercheSauvegardee.class).withRel(IanaLinkRelations.COLLECTION));
     }
 
-    private static String vueFormulaire(Model modele, Long id, String etag) {
+    private String vueFormulaire(Model modele, Long id, String etag) {
+        if (!modele.containsAttribute("categories")) {
+            modele.addAttribute("categories", ArbreCategories.de(serviceCategorie.toutes()));
+        }
         modele.addAttribute("id", id).addAttribute("etag", etag)
                 .addAttribute("mode", id == null ? "creation" : "edition")
                 .addAttribute("etats", Etat.values()).addAttribute("modesRemise", ModeRemise.values());
         return "moi/recherche-formulaire";
     }
 
-    private static ModelAndView formulaireInvalide(Model modele, Long id, String etag, HttpStatus statut) {
+    private ModelAndView formulaireInvalide(Model modele, Long id, String etag, HttpStatus statut) {
         ModelAndView vue = new ModelAndView(vueFormulaire(modele, id, etag), modele.asMap());
         vue.setStatus(statut);
         return vue;

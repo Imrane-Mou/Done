@@ -1,9 +1,13 @@
 package fr.isima.web.dons.web.annonce;
 
 import fr.isima.web.dons.domaine.Annonce;
+import fr.isima.web.dons.domaine.Avis;
 import fr.isima.web.dons.securite.Appelant;
+import fr.isima.web.dons.web.avis.ControleurAvis;
+import fr.isima.web.dons.web.categorie.ControleurCategorie;
 import fr.isima.web.dons.web.lot.ControleurLot;
 import fr.isima.web.dons.web.messagerie.ControleurConversation;
+import fr.isima.web.dons.web.moderation.ControleurSignalement;
 import fr.isima.web.dons.web.moi.ControleurFavori;
 import fr.isima.web.dons.web.utilisateur.ControleurUtilisateur;
 import org.springframework.hateoas.EntityModel;
@@ -45,9 +49,11 @@ public class AssembleurAnnonce implements RepresentationModelAssembler<Annonce, 
                     .andAffordance(afford(methodOn(ControleurAnnonce.class).modifierPartiellement(id, null, null, null)))
                     .andAffordance(afford(methodOn(ControleurAnnonce.class).supprimer(id, null, null)));
         }
-        EntityModel<AnnonceDto> modele = EntityModel.of(AnnonceDto.de(annonce, enFavori), self);
+        EntityModel<AnnonceDto> modele = EntityModel.of(AnnonceDto.de(annonce, enFavori, appelantId), self);
         modele.add(linkTo(methodOn(ControleurUtilisateur.class)
                 .detailHal(annonce.getDonneur().getPseudo(), null)).withRel("donneur"));
+        modele.add(linkTo(methodOn(ControleurCategorie.class).detailHal(annonce.getCategorie().getId(), null, null))
+                .withRel("categorie"));
         modele.add(linkTo(methodOn(ControleurAnnonce.class).motsClesHal(id, null, null)).withRel("mots-cles"));
         // Images directement utilisables (principale en tête, type de média annoncé) + leur collection.
         annonce.getPhotos().forEach(photo -> modele.add(ControleurPhoto.lienImage(id, photo).withRel("photo")));
@@ -63,6 +69,18 @@ public class AssembleurAnnonce implements RepresentationModelAssembler<Annonce, 
             Link conversations = ControleurConversation.lienConversationsAnnonce(id);
             modele.add(annonce.estDonneePar(appelantId) ? conversations
                     : conversations.andAffordance(afford(methodOn(ControleurConversation.class).ouvrir(null, null))));
+            if (!annonce.estDonneePar(appelantId)) {
+                // Signaler l'annonce : POST uniquement (affordance HAL-FORMS).
+                modele.add(linkTo(methodOn(ControleurSignalement.class).signalerAnnonce(id, null, null))
+                        .withRel("signalements")
+                        .andAffordance(afford(methodOn(ControleurSignalement.class).signalerAnnonce(id, null, null))));
+            }
+        }
+        if (Avis.estEvaluable(annonce)) {
+            // Avis du don (publics) ; ses deux parties peuvent y déposer le leur.
+            Link avis = linkTo(methodOn(ControleurAvis.class).avisDuDon(id, null, null)).withRel("avis");
+            modele.add(Avis.autrePartie(annonce, appelantId) == null ? avis
+                    : avis.andAffordance(afford(methodOn(ControleurAvis.class).evaluer(id, null, null))));
         }
         if (annonce.getLot() != null) {
             modele.add(linkTo(methodOn(ControleurLot.class).detailHal(annonce.getLot().getId(), null, null)).withRel("lot"));
