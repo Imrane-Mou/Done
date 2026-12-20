@@ -15,6 +15,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
+import javax.sql.DataSource;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -42,8 +44,13 @@ class ContraintesIntegriteTest {
     @Autowired
     private FabriqueDonnees fabrique;
 
-    @Autowired
+    /** Chaque écriture a son point de sauvegarde : les mêmes tests valent pour PostgreSQL. */
     private JdbcTemplate jdbc;
+
+    @Autowired
+    void sourceDeDonnees(DataSource source) {
+        jdbc = new EcrituresIsolees(source);
+    }
 
     private Utilisateur marie;
     private Utilisateur lucie;

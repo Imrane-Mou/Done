@@ -5,15 +5,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import fr.isima.web.dons.BasePostgresql;
 import fr.isima.web.dons.domaine.Utilisateur;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
-import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
@@ -24,27 +22,17 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * Exige Docker : sans lui, la classe est ignorée (et signalée comme telle), pas en échec.
  */
 @Testcontainers(disabledWithoutDocker = true)
+@Import(BasePostgresql.class)
 @TestPropertySource(properties = "spring.jpa.hibernate.ddl-auto=validate")
 @DirtiesContext
 class PostgresqlTest extends ParcoursCompletTest {
-
-    /** Conteneur démarré avec le contexte et arrêté avec lui ; il remplace la base H2 du profil de test. */
-    @TestConfiguration(proxyBeanMethods = false)
-    static class BasePostgresql {
-
-        @Bean
-        @ServiceConnection
-        PostgreSQLContainer<?> postgresql() {
-            return new PostgreSQLContainer<>("postgres:17-alpine");
-        }
-    }
 
     @Test
     void migrations_toutesAppliqueesSurPostgreSQL17() {
         assertThat(jdbc.queryForObject("show server_version", String.class)).startsWith("17.");
         assertThat(jdbc.queryForList(
                 "select version from flyway_schema_history where success order by installed_rank", String.class))
-                .containsExactly("1", "2", "3", "4", "5");
+                .containsExactly("1", "2", "3", "4", "5", "6", "7");
     }
 
     /**

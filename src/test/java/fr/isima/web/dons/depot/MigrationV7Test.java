@@ -6,6 +6,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 
+import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.util.List;
 import java.util.Map;
@@ -16,20 +17,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Migration V7 appliquée à une base déjà en service (schéma V6 et données) : la date
  * du don est reprise, les notifications de message en double sont marquées lues, et
- * rien n'est supprimé. Base H2 dédiée, migrée par Flyway sans Spring.
+ * rien n'est supprimé. Base dédiée, migrée par Flyway sans Spring : H2 en mode
+ * PostgreSQL ici, un vrai PostgreSQL dans {@link MigrationV7PostgresqlTest}.
  */
 class MigrationV7Test {
 
     private static final Timestamp DONNEE_LE = Timestamp.valueOf("2026-10-08 17:00:00");
 
-    private JdbcDataSource source;
+    private DataSource source;
     private JdbcTemplate jdbc;
+
+    /** Base vide, propre au test. */
+    DataSource nouvelleBase() {
+        JdbcDataSource h2 = new JdbcDataSource();
+        h2.setURL("jdbc:h2:mem:migration-v7-" + UUID.randomUUID()
+                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
+        return h2;
+    }
 
     @BeforeEach
     void baseEnV6() {
-        source = new JdbcDataSource();
-        source.setURL("jdbc:h2:mem:migration-v7-" + UUID.randomUUID()
-                + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1");
+        source = nouvelleBase();
         flyway("6").migrate();
         jdbc = new JdbcTemplate(source);
     }
