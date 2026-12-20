@@ -200,6 +200,39 @@ class PhotoTest extends TestFonctionnelBase {
                 .andExpect(status().isUnsupportedMediaType());
     }
 
+    /**
+     * La signature ne suffit pas : l'en-tête doit être celui d'une image. Et une vraie image
+     * de quelques kilo-octets qui annonce 30 millions de pixels (bombe de décompression pour
+     * le navigateur des visiteurs) est refusée. Rien n'est enregistré.
+     */
+    @Test
+    void signatureSansImage_415_tropDePixels_422() throws Exception {
+        byte[] script = "<html><script>alert(1)</script></html>".getBytes(StandardCharsets.US_ASCII);
+        byte[] deguise = new byte[4 + script.length];
+        deguise[0] = (byte) 0xFF;
+        deguise[1] = (byte) 0xD8;
+        deguise[2] = (byte) 0xFF;
+        deguise[3] = (byte) 0xE0;
+        System.arraycopy(script, 0, deguise, 4, script.length);
+        mvc.perform(post(photos(velo)).contentType(MediaType.IMAGE_JPEG).content(deguise)
+                        .header(HttpHeaders.AUTHORIZATION, bearer("marie")).accept(HAL))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.type", endsWith("/photo-invalide")));
+
+        ByteArrayOutputStream immense = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(6000, 5000, BufferedImage.TYPE_BYTE_BINARY), "png", immense);
+        assertThat(immense.size()).as("quelques kilo-octets").isLessThan(Photo.TAILLE_MAX / 10);
+        mvc.perform(post(photos(velo)).contentType(MediaType.IMAGE_PNG).content(immense.toByteArray())
+                        .header(HttpHeaders.AUTHORIZATION, bearer("marie")).accept(HAL))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.type", endsWith("/regle-metier")))
+                .andExpect(jsonPath("$.detail", containsString("6000 × 5000")))
+                .andExpect(jsonPath("$.detail", containsString("25 millions")));
+
+        mvc.perform(get(photos(velo)).accept(HAL).header(HttpHeaders.AUTHORIZATION, bearer("marie")))
+                .andExpect(jsonPath("$._embedded.photos").isEmpty());
+    }
+
     @Test
     void imageTropVolumineuse_413() throws Exception {
         byte[] grosse = Arrays.copyOf(png, Photo.TAILLE_MAX + 1);

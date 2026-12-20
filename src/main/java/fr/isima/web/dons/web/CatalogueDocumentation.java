@@ -51,8 +51,9 @@ public final class CatalogueDocumentation {
                 + "longue (immutable). DELETE la retire (donneur, idempotent, 204).");
         relation("photos", "Photos d'une annonce", "GET, POST",
                 "Métadonnées des photos (" + Annonce.MAX_PHOTOS + " au plus). POST ajoute une photo : corps brut "
-                + "image/jpeg, image/png ou image/webp de " + Photo.TAILLE_MAX / (1024 * 1024) + " Mo au plus "
-                + "(201 + Location). If-Match facultatif.");
+                + "image/jpeg, image/png ou image/webp de " + Photo.TAILLE_MAX / (1024 * 1024) + " Mo et de "
+                + Photo.PIXELS_MAX / 1_000_000 + " millions de pixels au plus (201 + Location ; 422 au-delà). "
+                + "If-Match facultatif.");
         relation("zones", "Zones utilisées", "GET", "Départements, codes postaux et villes où des annonces sont proposées.");
         relation("favori", "Favori de l'appelant", "GET, PUT, DELETE",
                 "État de mise en favori de l'annonce : PUT l'ajoute, DELETE la retire (idempotents, 204).");
@@ -137,8 +138,8 @@ public final class CatalogueDocumentation {
                 "Envoyez du JSON (application/json) ou un formulaire (application/x-www-form-urlencoded) ; "
                 + "une photo, en image/jpeg, image/png ou image/webp.");
         erreur("photo-invalide", "Photo non reconnue", "415",
-                "Le contenu n'est pas une image JPEG, PNG ou WebP : le format est vérifié sur les octets eux-mêmes, "
-                + "pas sur le type déclaré.");
+                "Le contenu n'est pas une image JPEG, PNG ou WebP : le format est vérifié sur les octets eux-mêmes "
+                + "(signature, puis en-tête complet et cohérent), pas sur le type déclaré.");
         erreur("trop-volumineux", "Contenu trop volumineux", "413",
                 "Une photo pèse au plus " + Photo.TAILLE_MAX / (1024 * 1024) + " Mo.");
     }

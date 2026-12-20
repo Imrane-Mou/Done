@@ -11,6 +11,7 @@ import fr.isima.web.dons.domaine.Annonce;
 import fr.isima.web.dons.domaine.Categorie;
 import fr.isima.web.dons.domaine.ContenuPhoto;
 import fr.isima.web.dons.domaine.CritereRecherche;
+import fr.isima.web.dons.domaine.EnTeteImage;
 import fr.isima.web.dons.domaine.FormatPhoto;
 import fr.isima.web.dons.domaine.MotCle;
 import fr.isima.web.dons.domaine.Photo;
@@ -249,7 +250,8 @@ public class ServiceAnnonce {
      * signature des octets, jamais au type déclaré par le client.
      *
      * @throws PhotoTropVolumineuseException au-delà de {@link Photo#TAILLE_MAX} octets
-     * @throws PhotoInvalideException        si ce n'est pas une image JPEG, PNG ou WebP
+     * @throws PhotoInvalideException        si ce n'est pas une image JPEG, PNG ou WebP à l'en-tête bien formé
+     * @throws RegleMetierException          au-delà de {@link Photo#PIXELS_MAX} pixels
      * @throws DoublonException              si la même image (même SHA-256) figure déjà dans l'annonce
      */
     @Transactional
@@ -259,6 +261,13 @@ public class ServiceAnnonce {
             throw new PhotoTropVolumineuseException();
         }
         FormatPhoto format = FormatPhoto.reconnaitre(octets).orElseThrow(PhotoInvalideException::new);
+        // La signature ne suffit pas : l'en-tête doit être celui d'une vraie image, de taille raisonnable.
+        EnTeteImage.Dimensions dimensions = EnTeteImage.dimensions(format, octets)
+                .orElseThrow(PhotoInvalideException::new);
+        if (dimensions.pixels() > Photo.PIXELS_MAX) {
+            throw new RegleMetierException("La photo compte " + dimensions.largeur() + " × " + dimensions.hauteur()
+                    + " pixels : " + Photo.PIXELS_MAX / 1_000_000 + " millions au plus, réduisez sa définition");
+        }
         String empreinte = Photo.empreinteSha256(octets);
         if (annonce.contientPhoto(empreinte)) {
             throw new DoublonException("photo", "Cette photo figure déjà dans l'annonce");
