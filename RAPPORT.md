@@ -154,8 +154,8 @@ mention contraire (cascade, mise à `NULL`).
 | `conversation` | date_creation, dernier_message_le | initiateur_id, destinataire_id → utilisateur ; (annonce_id, destinataire_id) → annonce (id, donneur_id) ; (lot_id, destinataire_id) → lot (id, donneur_id) | (annonce_id, initiateur_id) ; (lot_id, initiateur_id) ; une annonce ou un lot ; participants distincts |
 | `message` | contenu, date_envoi, lu, date_lecture | conversation_id (cascade) ; auteur_id → utilisateur | date de lecture seulement si lu |
 | `signalement` | motif, description, statut, date_creation, date_traitement, en_attente | auteur_id, utilisateur_signale_id, administrateur_traitant_id → utilisateur ; annonce_id → annonce | (auteur_id, annonce_id, en_attente) ; (auteur_id, utilisateur_signale_id, en_attente) ; motif, statut ; une seule cible, jamais soi-même ; précision du motif « autre » ; traitement cohérent |
-| `avis` | note, commentaire, date_creation | auteur_id, destinataire_id → utilisateur ; annonce_id → annonce | (annonce_id, auteur_id) ; note de 1 à 5 ; auteur ≠ destinataire |
-| `blocage_utilisateur` | **bloqueur_id, bloque_id**, date_blocage | utilisateur, deux fois (cascade) | bloqueur ≠ bloqué |
+| `avis` | note, commentaire, date_creation | auteur_id, destinataire_id → utilisateur ; annonce_id → annonce | (annonce_id, auteur_id) ; note de 1 à 5 ; auteur différent de destinataire |
+| `blocage_utilisateur` | **bloqueur_id, bloque_id**, date_blocage | utilisateur, deux fois (cascade) | bloqueur différent de bloqué |
 
 Quelques colonnes appellent une précision. `mot_de_passe_hash` est l'empreinte BCrypt,
 qu'aucun DTO ne porte. `mot_cle.libelle` est normalisé (minuscules, sans accent, `-`)
