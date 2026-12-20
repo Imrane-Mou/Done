@@ -5,9 +5,11 @@ TP Web Serveur — ISIMA — Yannick Loiseau.
 **Binôme : Imrane MOUMAD et Ibrahim EL HAOURARI**
 
 Application Web de dons d'objets entre particuliers : annonces (titre, description,
-état, date, zone, remise en main propre ou par envoi, mots-clés), recherche et
+état, date, zone, remise en main propre ou par envoi, mots-clés, catégorie), recherche et
 filtrage, recherches sauvegardées avec notification (désactivable), favoris, lots
-d'objets d'un même donneur et messagerie interne.
+d'objets d'un même donneur et messagerie interne avec accusé de lecture. S'y ajoutent
+des catégories sur deux niveaux, le signalement d'une annonce ou d'un membre et sa
+modération, l'avis laissé après un don et le blocage d'un membre.
 
 Une seule application sert **deux représentations sur les mêmes URL**, choisies par
 négociation de contenu (`Accept`) :
@@ -71,12 +73,19 @@ Tous ont le mot de passe **`motdepasse`**.
 | `lucie` | recherche sauvegardée « Vélos dans le Puy-de-Dôme », conversation avec Marie |
 | `karim` | recherche sauvegardée « Informatique par envoi » |
 
+Aucun de ces comptes n'est administrateur : pour essayer la modération et la gestion des
+catégories, attribuez-vous le rôle `ADMIN` (voir [Supervision](#supervision)).
+
 ### URL utiles
 
 | URL | Contenu |
 |---|---|
 | `/` | accueil (HTML) / point d'entrée hypermédia (HAL) |
 | `/annonces`, `/lots` | annonces et lots |
+| `/categories` | catégories principales et leurs sous-catégories (une catégorie mène à ses annonces) |
+| `/utilisateurs/{pseudo}/avis` | avis reçus par un membre |
+| `/moi/blocages` | membres que vous avez bloqués |
+| `/signalements` | file de modération (rôle `ADMIN`) |
 | `/documentation` | documentation des relations (`curies`) et des types d'erreur |
 | `/actuator/health`, `/actuator/health/liveness`, `/actuator/health/readiness` | sondes du répartiteur |
 | `/actuator/info` | nom et version de l'application |
@@ -177,14 +186,29 @@ curl -i -X POST -H "Authorization: Bearer $JETON" -H 'Content-Type: application/
 # Marquer lus les messages reçus d'une conversation, sans répondre (204)
 curl -i -X PATCH -H "Authorization: Bearer $JETON" -H 'Content-Type: application/merge-patch+json' \
      -d '{"lu":true}' http://localhost:8080/conversations/1
+
+# Catégories (arbre à deux niveaux) ; GET /annonces?categorie={id} filtre les annonces
+curl -s -H 'Accept: application/hal+json' http://localhost:8080/categories
+
+# Signaler une annonce (201 ; 409 si votre signalement précédent est encore en attente)
+curl -i -X POST -H "Authorization: Bearer $JETON" -H 'Content-Type: application/json' \
+     -d '{"motif":"SPAM","description":"Annonce publiée deux fois"}' http://localhost:8080/annonces/14/signalements
+
+# Bloquer un membre (idempotent, 204) : plus de nouvelle conversation ni de message entre vous
+curl -i -X PUT -H "Authorization: Bearer $JETON" http://localhost:8080/moi/blocages/karim
 ```
+
+Quand une annonce réservée pour un membre lui a été donnée (`DONNEE`), le donneur et ce
+bénéficiaire peuvent chacun laisser un avis sur l'autre, une seule fois
+(`POST /annonces/{id}/avis` : note de 1 à 5, commentaire facultatif).
 
 ### Photos des annonces
 
 Chaque annonce porte jusqu'à **6 photos** (JPEG, PNG ou WebP, **2 Mo** au plus), la
-première étant la photo principale. Le format est vérifié sur les octets eux-mêmes,
-pas sur le type déclaré. Dans l'interface HTML, le donneur les ajoute et les retire
-depuis la page de l'annonce.
+première étant la photo principale. Le format est vérifié sur les octets eux-mêmes
+(signature, puis en-tête : dimensions lisibles, 25 millions de pixels au plus), pas sur le
+type déclaré ; la même image ajoutée deux fois à une annonce est refusée (`409`). Dans
+l'interface HTML, le donneur les ajoute et les retire depuis la page de l'annonce.
 
 ```bash
 # Ajouter une photo : le corps est l'image (201 + Location de l'image)
@@ -332,6 +356,11 @@ requête suivante, sans reconnexion :
 INSERT INTO utilisateur_role (utilisateur_id, role) SELECT id, 'ADMIN' FROM utilisateur WHERE pseudo = 'marie';
 ```
 
+Le même rôle donne accès à la modération et à la gestion des catégories (`POST /categories`,
+`PUT /categories/{id}`). Retenir un signalement (`PATCH /signalements/{id}`) retire l'annonce
+visée ou suspend le membre visé : son compte n'est plus accepté et ses jetons sont invalidés.
+Un compte suspendu se réactive en base seulement (`UPDATE utilisateur SET actif = TRUE …`).
+
 En profil `prod`, les journaux sont écrits en JSON, une ligne par événement, au format ECS
 (Elastic Common Schema) : un collecteur (Elasticsearch, Loki, Graylog…) les lit sans
 expression régulière.
@@ -414,22 +443,22 @@ pour un mandataire de confiance. Le rapport détaille les vérifications faites 
 ## Tests
 
 ```bash
-./scripts/test.sh      # 609 tests ; rapport de couverture : target/site/jacoco/index.html
+./scripts/test.sh      # 735 tests ; rapport de couverture : target/site/jacoco/index.html
 ```
 
-Sans Docker, les 3 tests de `PostgresqlTest` sont signalés comme ignorés (*skipped*), pas
-en échec (Testcontainers journalise alors `Could not find a valid Docker environment`, ce qui
-est attendu) ; la CI GitHub, qui dispose de Docker, les exécute.
+Sans Docker, les 24 tests des sept classes `…PostgresqlTest` sont signalés comme ignorés
+(*skipped*), pas en échec (Testcontainers journalise alors `Could not find a valid Docker
+environment`, ce qui est attendu) ; la CI GitHub, qui dispose de Docker, les exécute.
 
 | Niveau | Paquetage | Exemples |
 |---|---|---|
 | Unitaires (sans Spring) | `unitaire/` | jeton HMAC, ETag, normalisation des mots-clés, zones, services (Mockito) |
-| Dépôts (`@DataJpaTest`) | `depot/` | un test par critère de recherche, contraintes SQL, schéma validé contre Flyway |
+| Dépôts (`@DataJpaTest`) | `depot/` | un test par critère de recherche, contraintes SQL (catégories, signalements, avis, blocages, notifications), schéma validé contre Flyway, migration V7 sur une base déjà remplie |
 | Tranches web (`@WebMvcTest`) | `web/` | représentations HAL/HTML, affordances selon les droits, négociation, erreurs |
-| Fonctionnels (`@SpringBootTest`) | `fonctionnel/` | parcours complet, requêtes et écritures conditionnelles (dont 409 concurrent), cache, autorisations, absence de session, reverse proxy, en-têtes de sécurité, CORS, hypermédia, notifications asynchrones et arrêt, supervision |
-| Sur un vrai PostgreSQL (Testcontainers) | `fonctionnel/PostgresqlTest` | parcours complet, migrations et recherche (casse, accents, jokers) sur PostgreSQL 17, l'image de `docker-compose.prod.yml` |
+| Fonctionnels (`@SpringBootTest`) | `fonctionnel/` | parcours complet, requêtes et écritures conditionnelles (dont 409 concurrent), cache, autorisations, absence de session, reverse proxy, en-têtes de sécurité, CORS, hypermédia, notifications asynchrones et arrêt, supervision, catégories, modération, avis, blocages, créations simultanées sans doublon |
+| Sur un vrai PostgreSQL (Testcontainers) | `…PostgresqlTest` (`depot/`, `fonctionnel/`) | parcours complet, migrations et recherche (casse, accents, jokers), contraintes du modèle, reprise de V7, signalements, notifications et hiérarchie des catégories en concurrence, sur PostgreSQL 17, l'image de `docker-compose.prod.yml` |
 
-Couverture : **93,8 %** des lignes et 79,5 % des branches ; le seuil de **80 %** des lignes
+Couverture : **94,6 %** des lignes et 80,7 % des branches ; le seuil de **80 %** des lignes
 est vérifié par `verify` sur chaque paquetage `service` et `web`.
 
 ---
@@ -439,15 +468,20 @@ est vérifié par `verify` sur chaque paquetage `service` et `web`.
 ```
 src/main/java/fr/isima/web/dons/
 ├── config/      sécurité sans état, négociation de contenu, cache, JPA, propriétés
-├── domaine/     entités, énumérations, invariants (cycle de vie, lot, conversation)
+├── domaine/     entités, énumérations, invariants (cycle de vie, lot, conversation,
+│                catégories, signalements, avis, blocages)
 ├── depot/       Spring Data JPA ; SpecificationsAnnonce = l'unique implémentation du filtrage
 ├── service/     règles métier, autorisations, transactions, événements, notifications
 ├── securite/    jeton signé HMAC-SHA256, filtre, point d'entrée et refus négociés
 └── web/         un contrôleur par ressource (HTML + HAL), assembleurs, erreurs RFC 9457
 src/main/resources/
 ├── db/migration/          V1 schéma, V2 mots-clés, V3 photos, V4 réservation,
-│                          V5 conversations des lots conservées (tous profils)
-├── db/migration-dev/      V900 jeu de démonstration, V901 ses photos (profil dev)
+│                          V5 conversations des lots conservées, V6 catégories,
+│                          suspension, lecture des messages, empreinte des photos,
+│                          signalements, avis, blocages, V7 contraintes d'intégrité
+│                          (tous profils)
+├── db/migration-dev/      V900 jeu de démonstration, V901 ses photos, V902 ses
+│                          catégories, V903 sa reprise V7 (profil dev)
 ├── db/demo-photos/        photos du jeu de démonstration et leurs crédits
 └── templates/, static/    vues Thymeleaf, une feuille de style
 ```

@@ -1,0 +1,70 @@
+% Modèle de données (2/2) : échanges entre membres et confiance (grille : 3 colonnes, 3 rangées).
+% UTILISATEUR est au centre de la première rangée : un trait par rôle (initiateur, destinataire,
+% auteur, membre visé, administrateur, bloqueur, bloqué). Aucun trait n'en croise un autre.
+\begin{tikzpicture}[
+    font=\footnotesize,
+    entite/.style={draw, rounded corners=2pt, fill=blue!5, align=left, inner sep=4pt,
+                   minimum width=3.4cm, text width=3.2cm},
+    lien/.style={thick},
+    card/.style={font=\scriptsize, fill=white, inner sep=1pt},
+    role/.style={font=\scriptsize\itshape, fill=white, inner sep=1pt}]
+  % rangée du haut
+  \node[entite] (blocage) at (0,0)
+    {\textbf{BLOCAGE\_}\\\textbf{UTILISATEUR}\\clé (bloqueur, bloqué)\\dateBlocage\\bloqueur $\neq$ bloqué};
+  \node[entite] (utilisateur) at (6,0)
+    {\textbf{UTILISATEUR}\\pseudo (unique)\\actif (suspension)};
+  \node[entite] (signalement) at (12.5,0)
+    {\textbf{SIGNALEMENT}\\motif, description\\statut, dates\\cible : annonce \textbf{ou} membre\\un seul en attente\\par auteur et par cible};
+  % rangée du milieu
+  \node[entite] (message) at (0,-4.4)
+    {\textbf{MESSAGE}\\contenu, dateEnvoi\\lu, dateLecture};
+  \node[entite] (conversation) at (6,-4.4)
+    {\textbf{CONVERSATION}\\annonce \textbf{ou} lot\\unique (sujet, initiateur)\\destinataire = donneur\\du sujet};
+  \node[entite] (avis) at (12.5,-4.4)
+    {\textbf{AVIS}\\note (1 à 5), commentaire\\dateCreation\\unique (annonce, auteur)};
+  % rangée du bas
+  \node[entite] (notification) at (0,-8.4)
+    {\textbf{NOTIFICATION}\\non lue unique\\par conversation};
+  \node[entite] (lot) at (6,-8.4)
+    {\textbf{LOT}\\titre, statut};
+  \node[entite] (annonce) at (12.5,-8.4)
+    {\textbf{ANNONCE}\\statut, dateDon};
+
+  % Blocages : deux rôles du membre.
+  \draw[lien] ([yshift=2.5mm]utilisateur.west) -- node[card, pos=0.12]{1} node[card, pos=0.88]{0..*}
+      node[role, above=2pt, pos=0.5]{bloque} ([yshift=2.5mm]utilisateur.west -| blocage.east);
+  \draw[lien] ([yshift=-2.5mm]utilisateur.west) -- node[card, pos=0.12]{1} node[card, pos=0.88]{0..*}
+      node[role, below=2pt, pos=0.5]{est bloqué} ([yshift=-2.5mm]utilisateur.west -| blocage.east);
+  % Signalements : auteur, membre visé, administrateur qui tranche.
+  \draw[lien] ([yshift=4mm]utilisateur.east) -- node[card, pos=0.1]{1} node[role, pos=0.5]{signale}
+      node[card, pos=0.9]{0..*} ([yshift=4mm]utilisateur.east -| signalement.west);
+  \draw[lien] (utilisateur.east) -- node[card, pos=0.1]{0..1} node[role, pos=0.5]{visé par}
+      node[card, pos=0.9]{0..*} (utilisateur.east -| signalement.west);
+  \draw[lien] ([yshift=-4mm]utilisateur.east) -- node[card, pos=0.1]{0..1} node[role, pos=0.5]{tranche}
+      node[card, pos=0.9]{0..*} ([yshift=-4mm]utilisateur.east -| signalement.west);
+  % Conversations : celui qui contacte, et le donneur du sujet.
+  \draw[lien] ([xshift=-5mm]conversation.north) -- node[card, pos=0.12]{0..*} node[card, pos=0.88]{1}
+      node[role, left=2pt, pos=0.5]{ouvre} ([xshift=-5mm]conversation.north |- utilisateur.south);
+  \draw[lien] ([xshift=5mm]conversation.north) -- node[card, pos=0.12]{0..*} node[card, pos=0.88]{1}
+      node[role, right=2pt, pos=0.5]{est contacté} ([xshift=5mm]conversation.north |- utilisateur.south);
+  \draw[lien] (conversation) -- node[card, pos=0.2]{1} node[card, pos=0.8]{0..*}
+      node[role, above=3pt, pos=0.5]{contient} (message);
+  \draw[lien] (utilisateur.south west) -- node[card, pos=0.12]{1} node[card, pos=0.88]{0..*}
+      node[role, sloped, above=2pt, pos=0.5]{écrit} (message.north east);
+  \draw[lien] (conversation.south west) -- node[card, pos=0.12]{0..1} node[card, pos=0.88]{0..*}
+      node[role, sloped, above=2pt, pos=0.5]{concerne} (notification.north east);
+  \draw[lien] (conversation) -- node[card, pos=0.2]{0..*} node[card, pos=0.8]{0..1}
+      node[role, right=3pt, pos=0.5]{porte sur} (lot);
+  \draw[lien] (conversation.south east) -- node[card, pos=0.12]{0..*} node[card, pos=0.88]{0..1}
+      node[role, sloped, above=2pt, pos=0.5]{porte sur} (annonce.north west);
+  % Avis : deux au plus par annonce donnée, un par partie.
+  \draw[lien] (avis) -- node[card, pos=0.2]{0..2} node[card, pos=0.8]{1}
+      node[role, right=3pt, pos=0.5]{évaluée par} (annonce);
+  \draw[lien] ([xshift=-8mm]utilisateur.south east) -- node[card, pos=0.12]{1} node[card, pos=0.88]{0..*}
+      node[role, sloped, below=2pt, pos=0.5]{rédige} ([xshift=4mm]avis.north west);
+  \draw[lien] ([xshift=-2mm]utilisateur.south east) -- node[card, pos=0.12]{1} node[card, pos=0.88]{0..*}
+      node[role, sloped, above=2pt, pos=0.5]{reçoit} ([xshift=10mm]avis.north west);
+  % Signalement d'une annonce, par la droite.
+  \draw[lien] (signalement.east) -- node[card, pos=0.5]{0..*} ++(0.9,0) |- node[card, pos=0.9]{0..1}
+      node[role, right=2pt, pos=0.25]{visée par} (annonce.east);
+\end{tikzpicture}

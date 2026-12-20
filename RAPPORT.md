@@ -48,7 +48,7 @@ flowchart TB
 | Application autonome | jar Spring Boot, Tomcat embarqué | un seul artefact, démarrage par `java -jar` |
 | BDD en développement | H2 en mémoire, `MODE=PostgreSQL` | aucune installation, base neuve à chaque démarrage |
 | BDD en production | PostgreSQL (`BDD_URL`, pool HikariCP) | même SQL Flyway, bascule par configuration seule |
-| Schéma | Flyway, `ddl-auto: none` partout | schéma versionné, identique en dev et en prod |
+| Schéma | Flyway, `ddl-auto: validate` partout | schéma versionné, identique en dev et en prod ; démarrage refusé si le mapping JPA s'en écarte |
 | Interface HTML | Thymeleaf, aucun JavaScript requis | rendu serveur, formulaires standard |
 | Clients programmatiques | Spring HATEOAS : HAL et HAL-FORMS | hypermédia normalisé sur les mêmes URL |
 | Sécurité | Spring Security, jeton HMAC-SHA256 | sans session : répartition de charge triviale |
@@ -58,15 +58,16 @@ Le code est découpé en quatre couches à **dépendances strictement descendant
 (paquetage racine `fr.isima.web.dons`) :
 
 - `domaine/` : entités JPA, énumérations, invariants (cycle de vie d'une annonce,
-  cohérence d'un lot, exclusivité annonce/lot d'une conversation) ;
+  cohérence d'un lot, exclusivité annonce/lot d'une conversation, hiérarchie des
+  catégories, cible d'un signalement, parties d'un avis) ;
 - `depot/` : dépôts Spring Data, `SpecificationsAnnonce` (seule implémentation du
   filtrage), projections légères (`VersionAnnonce`, `VersionPhoto`) ;
 - `service/` : transactions (`readOnly` par défaut), autorisations métier, événements
   (`AnnoncePubliee`, `MessageEnvoye`, `AnnonceReservee`) et notifications, produites après
   validation par un fil dédié (§5) ;
-- `web/` : un sous-paquetage par ressource (`annonce`, `lot`, `moi`, `messagerie`,
-  `utilisateur`, `jeton`, `reference`) et `support/` (validateurs HTTP, négociation,
-  erreurs). S'y ajoutent `securite/` et `config/`.
+- `web/` : un sous-paquetage par ressource (`annonce`, `avis`, `categorie`, `jeton`,
+  `lot`, `messagerie`, `moderation`, `moi`, `reference`, `utilisateur`) et `support/`
+  (validateurs HTTP, négociation, erreurs). S'y ajoutent `securite/` et `config/`.
 
 Trois règles transverses : **aucune entité n'est sérialisée** (DTO `record` pour le
 JSON, classes de formulaire pour Thymeleaf) ; `open-in-view: false`, donc tout est
@@ -75,11 +76,26 @@ par ressource** sert ses représentations HTML et HAL.
 
 # Modèle de données
 
+Le domaine compte quinze entités JPA, stockées dans dix-neuf tables. Les migrations V6
+et V7 ont ajouté une hiérarchie de catégories, la modération (signalements), les avis
+sur les dons et les blocages entre membres ; elles ont aussi renforcé l'intégrité des
+tables existantes. Chaque règle est vérifiée par le service, qui répond par une erreur
+explicite (`409`, `422`). Quand une contrainte SQL portable entre H2 et PostgreSQL peut
+l'exprimer, la base la vérifie aussi : la règle tient alors face à deux écritures
+simultanées comme à un code fautif.
+
+Les deux schémas suivants (modèle conceptuel) donnent les associations et leurs
+cardinalités : le premier pour les annonces et ce qui s'y rattache, le second pour les
+échanges entre membres et la confiance (modération, avis, blocages). Les membres, les
+annonces, les lots et les notifications figurent dans les deux.
+
 ```mermaid
-%% tikz: docs/rapport/diagrammes/donnees.tex | Modèle de données et cardinalités | 1
+%% tikz: docs/rapport/diagrammes/donnees.tex | Modèle de données (1/2) : annonces, catalogue et notifications | 1
 erDiagram
   UTILISATEUR ||--o{ ANNONCE : publie
   UTILISATEUR |o--o{ ANNONCE : "bénéficie de"
+  CATEGORIE ||--o{ ANNONCE : classe
+  CATEGORIE |o--o{ CATEGORIE : "sous-catégorie de"
   UTILISATEUR ||--o{ LOT : constitue
   LOT |o--o{ ANNONCE : regroupe
   ANNONCE }o--o{ MOT_CLE : "0..10 mots-clés"
@@ -87,55 +103,184 @@ erDiagram
   UTILISATEUR ||--o{ FAVORI : marque
   ANNONCE ||--o{ FAVORI : "mise en favori"
   UTILISATEUR ||--o{ RECHERCHE_SAUVEGARDEE : enregistre
+  CATEGORIE |o--o{ RECHERCHE_SAUVEGARDEE : "critère de"
   RECHERCHE_SAUVEGARDEE |o--o{ NOTIFICATION : déclenche
+  ANNONCE |o--o{ NOTIFICATION : concerne
   UTILISATEUR ||--o{ NOTIFICATION : reçoit
+```
+
+```mermaid
+%% tikz: docs/rapport/diagrammes/donnees-echanges.tex | Modèle de données (2/2) : échanges entre membres et confiance | 1
+erDiagram
+  UTILISATEUR ||--o{ CONVERSATION : "ouvre (initiateur)"
+  UTILISATEUR ||--o{ CONVERSATION : "est contacté (donneur du sujet)"
   ANNONCE |o--o{ CONVERSATION : "porte sur"
   LOT |o--o{ CONVERSATION : "porte sur"
   CONVERSATION ||--o{ MESSAGE : contient
+  UTILISATEUR ||--o{ MESSAGE : écrit
+  CONVERSATION |o--o{ NOTIFICATION : concerne
+  UTILISATEUR ||--o{ SIGNALEMENT : signale
+  UTILISATEUR |o--o{ SIGNALEMENT : "visé par"
+  UTILISATEUR |o--o{ SIGNALEMENT : "tranche (administrateur)"
+  ANNONCE |o--o{ SIGNALEMENT : "visée par"
+  ANNONCE ||--o{ AVIS : "évaluée par (0..2)"
+  UTILISATEUR ||--o{ AVIS : rédige
+  UTILISATEUR ||--o{ AVIS : reçoit
+  UTILISATEUR ||--o{ BLOCAGE_UTILISATEUR : bloque
+  UTILISATEUR ||--o{ BLOCAGE_UTILISATEUR : "est bloqué"
 ```
 
-| Entité | Contenu | Contraintes notables |
-|:---------------|:------------------------------------------|:------------------------------------------|
-| `Utilisateur` | pseudo, email, hash BCrypt, zone par défaut, `notificationsActivees`, `versionCompte` | pseudo et email uniques ; le hash n'est jamais exposé |
-| `Annonce` | titre, description, état, statut, mode de remise, zone (`@Embeddable`), dates, donneur, lot, bénéficiaire d'une réservation | 0 à 10 mots-clés ; index sur statut/date, zone, état, donneur, bénéficiaire |
-| `Lot` | titre, description, statut, donneur | toutes ses annonces ont le même donneur |
-| `MotCle` | libellé normalisé (minuscules, sans accent, `-`) | unique ; `MotCle.normaliser` utilisée partout |
-| `Photo` | format (JPEG, PNG, WebP), taille, date d'ajout ; octets dans `ContenuPhoto` (table `photo_contenu`) | 6 par annonce, 2 Mo ; immuable ; supprimée avec ses octets (`ON DELETE CASCADE`) |
-| `Favori` | clé composite (utilisateur, annonce), date d'ajout | la clé primaire rend le `PUT` idempotent |
-| `RechercheSauvegardee` | nom, `CritereRecherche` embarqué, `notificationsActivees` | unique par (propriétaire, nom) |
-| `Notification` | destinataire, type, annonce / recherche / conversation, lue | unique (destinataire, recherche, annonce) |
-| `Conversation` | annonce **ou** lot, initiateur, destinataire | `CHECK` : exactement un des deux ; unique par (sujet, initiateur) |
-| `Message` | conversation, auteur, contenu, date, lu | contenu de 1 à 2000 caractères |
+**Schéma relationnel.** Les douze tables des entités qui héritent d'`EntiteBase` ont une
+clé `id` générée (`GENERATED BY DEFAULT AS IDENTITY`) et une colonne `version`
+(verrouillage optimiste) ; les autres ont une clé composée ou empruntée, en gras
+ci-dessous. Une clé étrangère refuse la suppression d'une ligne encore référencée, sauf
+mention contraire (cascade, mise à `NULL`).
+
+| Table | Colonnes (hors clés étrangères, `id` et `version`) | Clés étrangères | Unicité et `CHECK` |
+|:------------|:--------------------------------|:------------------------------|:------------------------------|
+| `utilisateur` | pseudo, email, mot_de_passe_hash, nom_affichage, zone_defaut (CP, ville, dép.), date_inscription, date_modification, notifications_activees, version_compte, actif | | pseudo ; email |
+| `utilisateur_role` | **utilisateur_id, role** | utilisateur (cascade) | rôle `UTILISATEUR` ou `ADMIN` |
+| `annonce` | titre, description, etat, mode_remise, statut, zone (CP, ville, dép.), date_creation, date_publication, date_modification, date_don | donneur_id, reservataire_id (mise à `NULL`) → utilisateur ; categorie_id → categorie ; (lot_id, donneur_id) → lot (id, donneur_id) | (id, donneur_id) ; statut, état, mode de remise ; date de publication, bénéficiaire et date du don cohérents avec le statut |
+| `annonce_mot_cle` | **annonce_id, mot_cle_id** | annonce, mot_cle (cascade) | |
+| `mot_cle` | libelle | | libellé |
+| `lot` | titre, description, statut, date_creation, date_modification | donneur_id → utilisateur | (id, donneur_id) ; statut |
+| `categorie` | nom, description, active | categorie_parent_id → categorie | nom ; jamais sa propre parente |
+| `photo` | format, taille, date_ajout, empreinte_sha256 | annonce_id (cascade) | (annonce_id, empreinte_sha256) ; format, taille (2 Mio au plus), empreinte de 64 caractères |
+| `photo_contenu` | **photo_id**, octets | photo (cascade) | |
+| `favori` | **utilisateur_id, annonce_id**, date_ajout | utilisateur, annonce (cascade) | |
+| `recherche_sauvegardee` | nom, critères (texte, CP, département, mode de remise, en lot seulement), notifications_activees, date_creation, date_modification, derniere_verification | proprietaire_id → utilisateur (cascade) ; critere_categorie_id → categorie | (proprietaire_id, nom) ; mode de remise |
+| `recherche_etat`, `recherche_mot_cle` | **recherche_id, etat** ; **recherche_id, libelle** | recherche_sauvegardee (cascade) | état connu |
+| `notification` | type, lue, date_creation, conversation_non_lue_id | destinataire_id, annonce_id, recherche_id, conversation_id (toutes en cascade) | (destinataire_id, recherche_id, annonce_id) ; (destinataire_id, conversation_non_lue_id) ; type, cible selon le type, marqueur de non-lecture |
+| `conversation` | date_creation, dernier_message_le | initiateur_id, destinataire_id → utilisateur ; (annonce_id, destinataire_id) → annonce (id, donneur_id) ; (lot_id, destinataire_id) → lot (id, donneur_id) | (annonce_id, initiateur_id) ; (lot_id, initiateur_id) ; une annonce ou un lot ; participants distincts |
+| `message` | contenu, date_envoi, lu, date_lecture | conversation_id (cascade) ; auteur_id → utilisateur | date de lecture seulement si lu |
+| `signalement` | motif, description, statut, date_creation, date_traitement, en_attente | auteur_id, utilisateur_signale_id, administrateur_traitant_id → utilisateur ; annonce_id → annonce | (auteur_id, annonce_id, en_attente) ; (auteur_id, utilisateur_signale_id, en_attente) ; motif, statut ; une seule cible, jamais soi-même ; précision du motif « autre » ; traitement cohérent |
+| `avis` | note, commentaire, date_creation | auteur_id, destinataire_id → utilisateur ; annonce_id → annonce | (annonce_id, auteur_id) ; note de 1 à 5 ; auteur ≠ destinataire |
+| `blocage_utilisateur` | **bloqueur_id, bloque_id**, date_blocage | utilisateur, deux fois (cascade) | bloqueur ≠ bloqué |
+
+Quelques colonnes appellent une précision. `mot_de_passe_hash` est l'empreinte BCrypt,
+qu'aucun DTO ne porte. `mot_cle.libelle` est normalisé (minuscules, sans accent, `-`)
+par `MotCle.normaliser`, utilisée partout. Une photo est immuable. La clé primaire de
+`favori` rend son `PUT` idempotent. Un message compte de 1 à 2000 caractères.
+Vingt-cinq index secondaires servent les clés étrangères parcourues (donneur, lot,
+catégorie, bénéficiaire, participants, messages d'une conversation), les critères de
+recherche (statut et date, code postal, département, état, mode de remise) et les listes
+triées (`signalement (statut, date_creation)`, `avis (destinataire_id, date_creation
+DESC)`, `notification (destinataire_id, lue, date_creation DESC)`). Toutes les
+contraintes et tous les index sont nommés (`pk_`, `fk_`, `uk_`, `ck_`, `idx_`).
+
+**Colonnes ajoutées par V6 et V7** (en plus des quatre nouvelles tables) :
+
+| Colonne | Type | Rôle |
+|:------------------------------|:------------------|:----------------------------------------------|
+| `annonce.categorie_id` | `BIGINT` non nul, défaut 1 | catégorie ; les annonces existantes vont dans « Divers » (identifiant 1) |
+| `annonce.date_don` | `TIMESTAMP(6)` | date du passage à `DONNEE`, gardée si l'annonce est retirée ensuite ; elle ouvre les avis |
+| `utilisateur.actif` | `BOOLEAN` non nul, défaut vrai | faux pour un compte suspendu par la modération |
+| `message.date_lecture` | `TIMESTAMP(6)` | accusé de lecture : date de la première lecture |
+| `photo.empreinte_sha256` | `VARCHAR(64)` | SHA-256 du contenu : une même image une seule fois par annonce |
+| `recherche_sauvegardee.critere_categorie_id` | `BIGINT` | critère de catégorie d'une recherche sauvegardée |
+| `notification.conversation_non_lue_id` | `BIGINT` | conversation d'une notification de message tant qu'elle n'est pas lue, `NULL` ensuite |
+| `signalement.en_attente` | `BOOLEAN` | vrai tant que le signalement attend une décision, `NULL` ensuite |
+
+Les deux dernières colonnes sont des **marqueurs d'unicité**. PostgreSQL sait déclarer
+« unique parmi les notifications non lues » (index partiel `… WHERE lue = false`) ;
+H2 ne le sait pas. Le marqueur vaut la clé tant que la condition tient, `NULL` ensuite ;
+or une contrainte `UNIQUE` ne compare pas les `NULL` entre eux, dans les deux bases.
+`uk_notification_destinataire_conversation_non_lue` ne porte donc que sur les
+notifications non lues, `uk_signalement_annonce_en_attente` que sur les signalements en
+attente, et un `CHECK` garantit la cohérence de chaque marqueur. Un `CHECK` ne refuse une
+ligne que si sa condition est fausse, pas si elle est inconnue (`NULL`) : les conditions
+en tiennent compte (`ck_signalement_traitement` teste `en_attente IS NOT NULL` avant sa
+valeur).
+
+**Contraintes ajoutées aux tables existantes (V7).**
+
+| Contrainte | Règle | Faille fermée |
+|:----------------------------------|:------------------------------------|:------------------------------------|
+| `fk_conversation_annonce_donneur`, `fk_conversation_lot_donneur` | le destinataire d'une conversation est le donneur de son sujet | rôles inversés : le donneur pouvait ouvrir une seconde conversation avec le même membre, que l'unicité (sujet, initiateur) ne voyait pas |
+| `fk_annonce_lot_donneur` | une annonce et son lot ont le même donneur ; un lot qui a des annonces ne se supprime pas | lot formé d'annonces de plusieurs donneurs |
+| `ck_annonce_reservataire` | bénéficiaire seulement pour une annonce réservée, donnée ou retirée, jamais le donneur | bénéficiaire d'une annonce publiée, ou donneur bénéficiaire |
+| `ck_annonce_date_don` | date du don seulement pour une annonce donnée (ou retirée ensuite) | |
+| `uk_notification_destinataire_conversation_non_lue` et son `CHECK` | une seule notification non lue par conversation et par destinataire | deux messages simultanés créaient deux notifications |
+
+Une clé étrangère composite exige une cible unique, d'où `uk_annonce_id_donneur` et
+`uk_lot_id_donneur`, redondantes avec la clé primaire mais exigées par SQL. La
+conversation garde son initiateur : c'est le membre qui contacte, l'autre est toujours
+le donneur du sujet. Le couple (sujet, initiateur) suffit donc à l'identifier.
+
+**Ce que la base ne vérifie pas**, faute de contrainte portable, et que le code garantit :
+
+- **avis** : son auteur et son destinataire sont les deux parties du don, et le don a eu
+  lieu. Un `CHECK` ne lit pas d'autre table, et un déclencheur ne s'écrit pas de la même
+  façon pour H2 et PostgreSQL (`Avis.surDon`, `AvisTest`, `EvaluationsTest`) ;
+- **catégories** sur deux niveaux et sans cycle : la base refuse seulement qu'une
+  catégorie soit sa propre parente. Le reste porte sur plusieurs lignes : le service les
+  verrouille (`SELECT … FOR UPDATE`, par identifiant croissant) avant de les lire, ce qui
+  sérialise deux déplacements concurrents (`CategorieTest`, `HierarchieConcurrenteTest`) ;
+- **blocage** : il interdit de nouvelles conversations et de nouveaux messages, ce que le
+  service vérifie à chaque envoi (`BlocageTest`) ;
+- **transitions de statut** : la base connaît les statuts possibles et la cohérence d'un
+  signalement traité (date et administrateur), pas l'ordre des transitions.
 
 **Invariants métier**, tous testés :
 
 - **Cycle de vie d'une annonce** : seules les transitions `BROUILLON→PUBLIEE`,
   `PUBLIEE→RESERVEE`, `RESERVEE→DONNEE|PUBLIEE` et `*→RETIREE` sont permises, sinon
   `409` (`TransitionInterditeException`). La première publication fixe
-  `datePublication` et publie l'événement qui déclenche les notifications.
-- **Lot** : rattacher l'annonce d'un autre donneur donne `422`. Le statut du lot se
-  propage à ses annonces (un lot réservé réserve toutes ses annonces). Retirer un
-  lot (`DELETE`, comme pour une annonce) libère ses annonces ; les conversations à
-  son sujet sont conservées, et la base refuse de supprimer un lot qui en a.
-- **Conversation** : la contrainte d'unicité rend `POST /conversations` idempotent
-  (`303 See Other` vers la conversation existante).
-- **Notifications** : la contrainte d'unicité empêche tout doublon, même si la
-  tâche de rattrapage repasse sur une annonce déjà notifiée.
+  `datePublication` et publie l'événement qui déclenche les notifications ; le passage à
+  `DONNEE` fixe `dateDon`.
+- **Lot** : rattacher l'annonce d'un autre donneur donne `422`, et la base la refuse
+  aussi (V7). Le statut du lot se propage à ses annonces (un lot réservé réserve toutes
+  ses annonces). Retirer un lot (`DELETE`, comme pour une annonce) libère ses annonces ;
+  les conversations à son sujet sont conservées, et la base refuse de supprimer un lot
+  qui a des annonces ou des conversations.
+- **Conversation** : une seule par sujet et par membre qui contacte ; `POST
+  /conversations` est donc idempotent (`303 See Other` vers la conversation existante).
+- **Catégories** : deux niveaux (« Maison » › « Meubles »), sans cycle ; chercher dans une
+  catégorie principale inclut ses sous-catégories. Une catégorie fermée n'accueille plus
+  de nouvelle annonce, les annonces existantes la gardent. Seul un administrateur les
+  crée ou les modifie ; un nom déjà pris, quelle que soit la casse, donne `409`.
+- **Signalements** : exactement une cible (une annonce ou un membre), jamais soi-même,
+  une précision obligatoire pour le motif « autre », un seul signalement en attente par
+  auteur et par cible (`409`). La décision d'un administrateur (`EN_ATTENTE → RETENU |
+  REJETE`) est définitive ; retenu, le signalement retire l'annonce ou suspend le membre.
+- **Avis** : seulement après un don effectué (date du don et bénéficiaire connus), par
+  ses deux parties, une fois chacune (`409` ensuite), note de 1 à 5, définitif. Retirer
+  l'annonce après le don ne ferme pas l'évaluation : le donneur ne peut pas échapper
+  ainsi à un avis.
+- **Blocage** : un membre en bloque un autre une fois (clé primaire composée), jamais
+  lui-même. Ensuite, aucune nouvelle conversation ni aucun nouveau message entre eux,
+  dans un sens comme dans l'autre (`403`) ; l'historique reste lisible. Le blocage
+  n'empêche pas un avis sur un don passé, pour la même raison que ci-dessus.
+- **Suspension** : `actif` passe à faux et `versionCompte` est incrémentée. Les jetons
+  émis sont révoqués, la connexion échoue (le même `401` que pour un mauvais mot de
+  passe), le membre ne reçoit plus de notification et ne peut plus être contacté (`403`).
+- **Notifications** : `(destinataire, recherche, annonce)` est unique, ce qui empêche
+  tout doublon quand la tâche de rattrapage repasse sur une annonce déjà notifiée. Il
+  n'y a qu'une notification non lue par conversation, même si deux messages arrivent au
+  même instant : la base refuse la seconde, que le service abandonne sans erreur.
 - **Photos** : la collection est *possédée* par l'annonce (association
   unidirectionnelle) ; ajouter ou retirer une photo incrémente donc `@Version` de
-  l'annonce, et son ETag change. Une septième photo donne `422`. Les octets sont
-  dans une table à part : lister les annonces ne lit jamais les images.
-- **Jetons** : `versionCompte` est incrémentée au changement de mot de passe, ce
-  qui révoque tous les jetons déjà émis sans aucune liste noire côté serveur.
+  l'annonce, et son ETag change. Six photos au plus (`422` ensuite), de 2 Mo et
+  25 millions de pixels chacune ; la même image une seule fois (`409`). Le format est lu
+  dans les octets, en-tête compris (`415` sinon). Les octets sont dans une table à part :
+  lister les annonces ne lit jamais les images.
+- **Jetons** : `versionCompte` est incrémentée au changement de mot de passe et à la
+  suspension, ce qui révoque tous les jetons déjà émis sans liste noire côté serveur.
 
-Les entités héritent d'`EntiteBase`, qui porte l'identifiant généré et `@Version`, sauf
-`Favori` (clé composite) et `ContenuPhoto` (clé de sa photo). Cette version sert au
-verrouillage optimiste et à la dérivation des ETag (§4).
+Douze entités héritent d'`EntiteBase`, qui porte l'identifiant généré et `@Version` ;
+`Favori`, `BlocageUtilisateur` (clés composées) et `ContenuPhoto` (clé de sa photo) font
+exception. Cette version sert au verrouillage optimiste et à la dérivation des ETag
+(§4). Aucune association n'est chargée d'office (`EAGER`) : les rôles d'un membre, par
+exemple, ne sont lus avec son compte que pour l'authentification
+(`DepotUtilisateurTest`), et `default_batch_fetch_size` regroupe le chargement des
+associations d'une page de résultats.
 
-**Migrations.** Le schéma vient exclusivement de Flyway (`ddl-auto: none` dans tous
-les profils) :
+**Migrations.** Le schéma vient exclusivement de Flyway. Hibernate le **valide** au
+démarrage (`ddl-auto: validate`, dans tous les profils) : l'application refuse de
+démarrer si le mapping et les tables divergent, et elle ne crée ni ne modifie jamais le
+schéma.
 
-- `V1__schema.sql` : tout le schéma en SQL portable (`GENERATED BY DEFAULT AS
+- `V1__schema.sql` : le schéma initial en SQL portable (`GENERATED BY DEFAULT AS
   IDENTITY`, `TIMESTAMP(6)`) avec contraintes et index nommés ;
 - `V2__donnees_reference.sql` : 33 mots-clés ;
 - `V3__photos.sql` : tables `photo` et `photo_contenu` (`BYTEA`, type natif de
@@ -144,37 +289,54 @@ les profils) :
   `NULL` si son compte disparaît) et type de notification `ANNONCE_RESERVEE` ;
 - `V5__conversations_des_lots_conservees.sql` : la suppression en cascade des
   conversations d'un lot est remplacée par une clé étrangère simple ;
-- `db/migration-dev/V900__…` : jeu de démonstration (4 utilisateurs, 28 annonces,
-  2 lots, recherches, conversation), et `V901__…` : 27 photos libres de Wikimedia
-  Commons (crédits dans `db/demo-photos/CREDITS.md`), lues par la fonction
-  `FILE_READ` de H2. Ces deux migrations ne sont chargées qu'en profil `dev`.
+- `V6__amelioration_modele_donnees.sql` : 28 catégories de référence (« Divers », 7
+  catégories principales et 20 sous-catégories), tables `signalement`, `avis` et
+  `blocage_utilisateur`, colonnes du tableau précédent ;
+- `V7__contraintes_integrite.sql` : contraintes du tableau ci-dessus ; la date du don des
+  annonces déjà données est reprise de leur dernière modification, et les notifications
+  de message en double sont marquées lues (version incrémentée, donc ETag renouvelé) ;
+- `db/migration-dev/` (profil `dev` seulement) : `V900` jeu de démonstration
+  (4 utilisateurs, 28 annonces, 2 lots, recherches, conversation) ; `V901` 27 photos
+  libres de Wikimedia Commons (crédits dans `db/demo-photos/CREDITS.md`), lues par la
+  fonction `FILE_READ` de H2 ; `V902` catégories des annonces de démonstration ; `V903`
+  reprise de V7 pour ces données, insérées après elle.
 
-H2 tourne en `MODE=PostgreSQL` pour que le même SQL passe des deux côtés.
-`CorrespondanceSchemaTest` démarre Hibernate en `ddl-auto=validate` sur le schéma
-Flyway, ce qui détecte toute divergence entre le mapping et le SQL. `PostgresqlTest`
-vérifie l'autre côté sur un vrai PostgreSQL 17, l'image de production, démarré par
-Testcontainers : les cinq migrations, le mapping (`ddl-auto=validate`), le parcours
-complet et la recherche (casse et accents ignorés, `%` et `_` cherchés tels quels).
-L'index plein texte GIN de PostgreSQL est prévu, commenté dans `V1`.
+Règles suivies : une migration déjà appliquée n'est jamais modifiée (V902 et V903
+complètent V900 sans la toucher) ; aucune migration ne supprime de donnée ; toute
+colonne ajoutée est facultative ou a une valeur par défaut, pour s'appliquer à une base
+remplie. H2 tourne en `MODE=PostgreSQL` pour que le même SQL passe des deux côtés.
+`CorrespondanceSchemaTest` démarre Hibernate en `ddl-auto=validate` sur le schéma Flyway
+et vérifie l'aller-retour de chaque entité, dont celles de V6. `MigrationV7Test`
+applique V7 à une base en V6 déjà remplie (doublons, annonce donnée) : reprise exacte,
+aucune ligne perdue. `ContraintesModeleTest` et `ContraintesIntegriteTest` éprouvent
+chaque contrainte de V6 et de V7 en SQL direct, sans passer par le code Java.
+`PostgresqlTest` vérifie l'autre côté sur un vrai PostgreSQL 17, l'image de production,
+démarré par Testcontainers : les sept migrations, le mapping (`ddl-auto=validate`), le
+parcours complet et la recherche (casse et accents ignorés, `%` et `_` cherchés tels
+quels). Les tests de contraintes, de reprise et de concurrence y sont rejoués à
+l'identique (classes suffixées `PostgresqlTest`). L'index plein texte GIN de PostgreSQL
+est prévu, commenté dans `V1`.
 
 ## Diagramme de classes (UML)
 
-Les deux diagrammes suivants décrivent le paquetage `domaine/` tel qu'il est codé : sens de navigation des associations JPA (flèche du côté
+Les trois diagrammes suivants décrivent le paquetage `domaine/` tel qu'il est codé : sens de navigation des associations JPA (flèche du côté
 de la classe désignée), composition des photos, dont le cycle de vie suit l'annonce
 (`orphanRemoval`), et méthodes qui portent les invariants (soulignées si elles sont
 statiques ; `(…)` abrège leurs paramètres). Seuls les attributs principaux figurent, et
 les références qui croiseraient d'autres traits sont notées en attribut
-(`auteur : Utilisateur`).
+(`auteur : Utilisateur`). Le premier couvre les annonces et le catalogue, le deuxième
+les échanges entre membres et la confiance (`Annonce` et `Lot` n'y figurent que par leur
+nom), le troisième les types valeur et les énumérations.
 
 ```mermaid
-%% tikz: docs/rapport/diagrammes/classes.tex | Diagramme de classes du domaine (UML) | 1
+%% tikz: docs/rapport/diagrammes/classes.tex | Diagramme de classes du domaine (1/2) : annonces et catalogue (UML) | 1
 classDiagram
   class EntiteBase {
     <<abstract>>
     id : Long
     version : Long
   }
-  note for EntiteBase "Superclasse de toutes les entités, sauf Favori et ContenuPhoto"
+  note for EntiteBase "Superclasse de toutes les entités, sauf Favori, ContenuPhoto et BlocageUtilisateur"
   class Utilisateur {
     pseudo : String
     email : String
@@ -183,11 +345,14 @@ classDiagram
     zoneDefaut : Zone
     notificationsActivees : boolean
     versionCompte : int
+    actif : boolean
     roles : Set~Role~
     changerMotDePasse(String)
+    suspendre()
     modifierProfil(…)
     ajouterRole(Role)
-    normaliserEmail(String)$
+    estAdministrateur() boolean
+    normaliserEmail(String) String$
   }
   class Annonce {
     titre : String
@@ -197,12 +362,24 @@ classDiagram
     modeRemise : ModeRemise
     zone : Zone
     datePublication : Instant
+    dateDon : Instant
+    classerDans(Categorie)
     changerStatut(…) boolean
     reserverPour(…)
     remplacerMotsCles(…)
     ajouterPhoto(…) Photo
+    contientPhoto(String) boolean
     retirerPhoto(Long)
     estConsultablePar(Long) boolean
+  }
+  class Categorie {
+    nom : String
+    description : String
+    active : boolean
+    rattacherA(Categorie)
+    activer(boolean)
+    estSelectionnable() boolean
+    estRacine() boolean
   }
   class Lot {
     titre : String
@@ -215,12 +392,14 @@ classDiagram
   }
   class MotCle {
     libelle : String
-    normaliser(String)$
+    normaliser(String) String$
   }
   class Photo {
     format : FormatPhoto
     taille : int
     dateAjout : Instant
+    empreinteSha256 : String
+    empreinteSha256(byte[]) String$
   }
   class ContenuPhoto {
     photoId : Long
@@ -245,28 +424,11 @@ classDiagram
     dateCreation : Instant
     annonce : Annonce [0..1]
     conversation : Conversation [0..1]
+    conversationNonLueId : Long [0..1]
     nouvelleAnnonce(…)$
     nouveauMessage(…)$
     annonceReservee(…)$
     marquerLue()
-  }
-  class Conversation {
-    initiateur : Utilisateur
-    destinataire : Utilisateur
-    dateCreation : Instant
-    dernierMessageLe : Instant
-    surAnnonce(…)$
-    surLot(…)$
-    aPourParticipant(Long) boolean
-    noterMessage(Instant)
-  }
-  note for Conversation "annonce xor lot (contrainte CHECK en base)"
-  class Message {
-    auteur : Utilisateur
-    contenu : String
-    dateEnvoi : Instant
-    lu : boolean
-    marquerLu()
   }
   RechercheSauvegardee "*" --> "1" Utilisateur : proprietaire
   Notification "*" --> "1" Utilisateur : destinataire
@@ -275,14 +437,78 @@ classDiagram
   Favori "*" --> "1" Annonce : annonce
   Annonce "*" --> "1" Utilisateur : donneur
   Annonce "*" --> "0..1" Utilisateur : reservataire
+  Annonce "*" --> "1" Categorie : categorie
+  Categorie "0..1" -- "*" Categorie : parent, sousCategories
   Lot "0..1" -- "*" Annonce : lot, annonces
   Lot "*" --> "1" Utilisateur : donneur
   Annonce "*" --> "0..10" MotCle : motsCles
   Annonce "1" *-- "0..6" Photo : photos
   ContenuPhoto ..> Photo : photoId = id
-  Conversation "*" --> "0..1" Annonce : annonce
-  Conversation "*" --> "0..1" Lot : lot
+```
+
+```mermaid
+%% tikz: docs/rapport/diagrammes/classes-echanges.tex | Diagramme de classes du domaine (2/2) : échanges et confiance (UML) | 1
+classDiagram
+  class Conversation {
+    initiateur : Utilisateur
+    destinataire : Utilisateur
+    dateCreation : Instant
+    dernierMessageLe : Instant
+    surAnnonce(…)$
+    surLot(…)$
+    aPourParticipant(Long) boolean
+    interlocuteurDe(Long) Utilisateur
+    noterMessage(Instant)
+  }
+  note for Conversation "{annonce xor lot}"
+  class Message {
+    auteur : Utilisateur
+    contenu : String
+    dateEnvoi : Instant
+    lu : boolean
+    dateLecture : Instant [0..1]
+    marquerLu(Instant)
+  }
+  class Signalement {
+    motif : MotifSignalement
+    description : String
+    statut : StatutSignalement
+    dateCreation : Instant
+    dateTraitement : Instant [0..1]
+    auteur : Utilisateur
+    utilisateurSignale : Utilisateur [0..1]
+    administrateurTraitant : Utilisateur [0..1]
+    enAttente : Boolean
+    surAnnonce(…)$
+    surUtilisateur(…)$
+    traiter(…) boolean
+    estAuteur(Long) boolean
+    concerneUneAnnonce() boolean
+  }
+  note for Signalement "{annonce xor utilisateurSignale}"
+  class Avis {
+    note : int
+    commentaire : String
+    dateCreation : Instant
+    auteur : Utilisateur
+    destinataire : Utilisateur
+    surDon(…) Avis$
+    estEvaluable(Annonce) boolean$
+    autrePartie(Annonce, Long) Utilisateur$
+  }
+  class BlocageUtilisateur {
+    id : BlocageId
+    bloqueur : Utilisateur
+    bloque : Utilisateur
+    dateBlocage : Instant
+  }
+  class Annonce
+  class Lot
   Message "*" --> "1" Conversation : conversation
+  Conversation "*" --> "0..1" Lot : lot
+  Conversation "*" --> "0..1" Annonce : annonce
+  Avis "*" --> "1" Annonce : annonce
+  Signalement "*" --> "0..1" Annonce : annonce
 ```
 
 ```mermaid
@@ -297,6 +523,7 @@ classDiagram
     modeRemise : ModeRemise
     motsCles : Set~String~
     uniquementEnLot : Boolean
+    categorie : Long
     copie() CritereRecherche
     estVide() boolean
   }
@@ -305,12 +532,17 @@ classDiagram
     codePostal : String
     ville : String
     departement : String
-    deriverDepartement(String)$
+    deriverDepartement(String) String$
   }
   class FavoriId {
     <<dataType>>
     utilisateurId : Long
     annonceId : Long
+  }
+  class BlocageId {
+    <<dataType>>
+    bloqueurId : Long
+    bloqueId : Long
   }
   class Etat {
     <<enumeration>>
@@ -327,6 +559,8 @@ classDiagram
     RESERVEE
     DONNEE
     RETIREE
+    peutPasserA(…) boolean
+    estVisiblePubliquement() boolean
   }
   class StatutLot {
     <<enumeration>>
@@ -334,6 +568,7 @@ classDiagram
     RESERVE
     DONNE
     RETIRE
+    peutPasserA(…) boolean
   }
   class FormatPhoto {
     <<enumeration>>
@@ -357,6 +592,22 @@ classDiagram
     <<enumeration>>
     UTILISATEUR
     ADMIN
+  }
+  class MotifSignalement {
+    <<enumeration>>
+    CONTENU_INAPPROPRIE
+    ARNAQUE
+    OBJET_INTERDIT
+    SPAM
+    COMPORTEMENT_ABUSIF
+    AUTRE
+  }
+  class StatutSignalement {
+    <<enumeration>>
+    EN_ATTENTE
+    RETENU
+    REJETE
+    peutPasserA(…) boolean
   }
 ```
 
@@ -386,15 +637,20 @@ navigateur.
 | `/annonces/{id}/photos/{photoId}` | DELETE | — | retirer (idempotent) | 204, 403 |
 | `/annonces/nouvelle`, `/annonces/{id}/editer` | GET | HTML | formulaires (affordances HTML) | 200, 401, 403 |
 
-Les paramètres de `GET /annonces` (`texte`, `codePostal`, `departement`, `etats`,
-`modeRemise`, `motsCles`, `uniquementEnLot`, `donneur`, `page`, `size` au plus 100, `tri`)
-sont liés sur `CritereRecherche`, le même objet que celui qu'une recherche
-sauvegardée persiste. Seules les annonces `PUBLIEE` ou `RESERVEE` sont publiques.
+Les paramètres de `GET /annonces` (`texte`, `categorie`, `codePostal`, `departement`,
+`etats`, `modeRemise`, `motsCles`, `uniquementEnLot`, `donneur`, `page`, `size` au plus
+100, `tri`) sont liés sur `CritereRecherche`, le même objet que celui qu'une recherche
+sauvegardée persiste ; une catégorie principale inclut ses sous-catégories. Seules les
+annonces `PUBLIEE` ou `RESERVEE` sont publiques.
 
 Une photo est une **ressource à part entière**, dont la seule représentation est
 l'image. L'API l'envoie en corps brut (`Content-Type: image/jpeg`), le formulaire
 HTML en `multipart/form-data`, vers la même URL. Le format est reconnu à la
 signature des octets, pas au type déclaré : un texte renommé en `.jpg` donne `415`.
+L'en-tête est ensuite lu jusqu'aux dimensions (segments JPEG, bloc `IHDR` et son CRC
+pour PNG, conteneur RIFF pour WebP) : une signature suivie d'autre chose donne aussi
+`415`, et une image de plus de 25 millions de pixels `422`, sans rien décoder. La même
+image ajoutée deux fois à une annonce donne `409` (empreinte SHA-256).
 Ajouter une photo ne peut écraser aucune donnée, `If-Match` y est donc facultatif
 (vérifié s'il est présent). Une photo est immuable : la remplacer, c'est en retirer
 une et en ajouter une autre, sous une nouvelle URL.
@@ -424,6 +680,8 @@ une et en ajouter une autre, sous une nouvelle URL.
 | `/moi/recherches/{id}/resultats` | GET | — | exécuter la recherche | 303 → `/annonces?…` |
 | `/moi/notifications` | GET, DELETE | HTML, HAL | lister (`?lue=false`), vider | 200, 204 |
 | `/moi/notifications/{id}` | GET, PATCH, DELETE | HAL | détail, marquer lue, supprimer | 200, 204, 304, 412, 428 |
+| `/moi/blocages` | GET | HTML, HAL | membres bloqués | 200, 304, 401 |
+| `/moi/blocages/{pseudo}` | GET, PUT, DELETE | HAL | présence, blocage, déblocage (idempotents) | 200/404, 204, 404, 422 |
 
 `/moi` est un alias de l'utilisateur courant, avec un lien `canonical` vers
 `/utilisateurs/{pseudo}` : un client n'a pas besoin de connaître son pseudo.
@@ -447,6 +705,23 @@ une et en ajouter une autre, sous une nouvelle URL.
 | `/documentation/{rel}` | GET | HTML | documentation des relations (CURIE) | 200, 404 |
 | `/actuator/health/**`, `/actuator/info` | GET | JSON | sondes du répartiteur, version | 200, 503 |
 | `/actuator/metrics/**` | GET | JSON | métriques, rôle `ADMIN` | 200, 401, 403 |
+
+**Catégories, modération et avis**
+
+| URL | Méthode | Repr. | Rôle | Statuts |
+|:-----------------------------|:-------------|:-------------|:-----------------------|:-----------------|
+| `/categories` | GET | HTML, HAL | hiérarchie : chaque catégorie principale suivie de ses sous-catégories | 200, 304 |
+| `/categories` | POST | HAL ← JSON | créer (rôle `ADMIN`) | 201 + Location, 400, 401, 403, 409, 422 |
+| `/categories/{id}` | GET | HAL ; HTML | détail ; en HTML, `303` vers `/annonces?categorie={id}` | 200, 303, 304, 404 |
+| `/categories/{id}` | PUT | HAL ← JSON | renommer, déplacer, fermer (rôle `ADMIN`) | 200, 403, 412, 422, 428 |
+| `/annonces/{id}/signalements`, `/utilisateurs/{pseudo}/signalements` | POST | HAL ← JSON / form | signaler une annonce ou un membre | 201 + Location, 400, 401, 404, 409, 422 |
+| `/signalements` | GET | HTML, HAL | file de modération (`?statut=`), rôle `ADMIN` | 200, 304, 401, 403 |
+| `/signalements/{id}` | GET | HAL | détail, pour son auteur et les administrateurs | 200, 304, 404 |
+| `/signalements/{id}` | PATCH | HAL ← merge-patch / form | décision définitive (rôle `ADMIN`) ; décision contraire : `409` | 200, 403, 409, 412, 428 |
+| `/annonces/{id}/avis` | GET | HAL | avis d'un don (deux au plus) | 200, 304, 404 |
+| `/annonces/{id}/avis` | POST | HAL ← JSON / form | évaluer l'autre partie d'un don effectué | 201 + Location, 400, 401, 404, 409, 422 |
+| `/avis/{id}` | GET | HAL | un avis, public | 200, 304, 404 |
+| `/utilisateurs/{pseudo}/avis` | GET | HTML, HAL | avis reçus par le membre, les plus récents d'abord | 200, 304, 404 |
 
 Côté navigateur, les écritures passent par des formulaires `POST` portant un champ
 `_method` (PUT, PATCH, DELETE) et se terminent par un `303 See Other`
@@ -548,15 +823,15 @@ une transition) :
 |:-------------------------------------------|:------|:-----------------------------|
 | ressource absente ou non consultable | 404 | `introuvable` |
 | données invalides (liste champ / message) | 400 | `validation` |
-| règle métier (lot d'un autre donneur…) | 422 | `regle-metier` |
+| règle métier (lot d'un autre donneur, avis sans don…) | 422 | `regle-metier` |
 | transition de statut interdite | 409 | `transition-interdite` |
-| conflit au *flush* (`@Version`) | 409 | `conflit-concurrent` |
+| écriture concurrente (`@Version` au *flush*, verrou non obtenu) | 409 | `conflit-concurrent` |
 | `If-Match` absent / périmé | 428 / 412 | `precondition-requise` / `precondition-echouee` |
-| pseudo, email ou nom déjà pris | 409 | `doublon` |
+| doublon (pseudo, email, nom, avis, signalement en attente, photo), ou écriture refusée par une contrainte de la base | 409 | `doublon` |
 | non authentifié / non autorisé | 401 / 403 | `authentification-requise` / `acces-refuse` |
 | représentation indisponible | 406 | `representation-indisponible` |
 | photo de plus de 2 Mo | 413 | `trop-volumineux` |
-| contenu qui n'est pas une image JPEG, PNG ou WebP | 415 | `photo-invalide` |
+| contenu qui n'est pas une image JPEG, PNG ou WebP (signature, puis en-tête) | 415 | `photo-invalide` |
 
 Une valeur inconvertible (`?etats=FOO`, `/annonces/abc`) donne `400` avec un message en
 français (pour `etats` : le champ et ses valeurs possibles), sans nom de type Java ni
@@ -583,6 +858,9 @@ change pas, seule la réponse au refus est choisie.
 | ressource d'autrui | `404`, et non `403`, pour un brouillon, une recherche ou une conversation d'autrui : son existence n'est pas révélée | `AutorisationsTest`, `MessagerieTest` |
 | donnée personnelle | bénéficiaire d'une réservation montré au seul donneur et au bénéficiaire | `ReservationTest` |
 | exploitation | `health` et `info` publics ; `metrics` réservé au rôle `ADMIN`, rien d'autre d'exposé | `SupervisionTest` |
+| membre malveillant | signalement, décision d'un administrateur ; compte suspendu : jetons révoqués, connexion refusée, plus aucun message reçu | `SignalementsTest` |
+| harcèlement | blocage : plus de conversation ni de message entre les deux membres, dans les deux sens | `BlocageTest` |
+| image piégée | format lu dans les octets ; en-tête vérifié (dimensions, CRC du PNG) ; 25 millions de pixels au plus, avant tout décodage | `EnTeteImageTest`, `PhotoTest` |
 | mots de passe | BCrypt (coût 12) ; 72 octets UTF-8 au plus, limite de BCrypt (`400` au-delà) ; essais limités | `InscriptionTest`, `LimitationConnexionsTest` |
 
 # Requêtes conditionnelles, cache et concurrence
@@ -651,7 +929,8 @@ exigent `If-Match` :
 3. deux écritures concurrentes qui ont passé l'étape 2 avec la même version : la
    seconde échoue au *flush* sur `@Version` → **`409 Conflict`**.
    `EcrituresConditionnellesTest` reproduit ce cas de façon déterministe avec deux
-   transactions entrelacées.
+   transactions entrelacées. Un verrou pessimiste non obtenu à temps (hiérarchie des
+   catégories, ci-dessous) donne la même réponse.
 
 Les formulaires HTML embarquent l'ETag dans un champ caché `_etag`, que
 `FiltreIfMatchFormulaire` recopie dans `If-Match` : **le navigateur bénéficie de la
@@ -660,6 +939,20 @@ horodatages techniques (`derniereVerification` d'une recherche, `dernierMessageL
 d'une conversation) sont exclus du verrouillage optimiste
 (`@OptimisticLock(excluded = true)`). Sans cette exclusion, la tâche de notification
 rendrait périmé l'ETag que l'utilisateur vient de lire.
+
+**Créations simultanées.** `If-Match` protège une ressource qui existe ; il ne peut rien
+contre deux créations simultanées. Le service vérifie d'abord la règle, pour répondre
+par une erreur claire, mais deux requêtes parallèles passent toutes deux cette
+vérification, chacune sans voir l'autre. La contrainte d'unicité de la base est alors la
+dernière ligne de défense : le second signalement identique est refusé et aboutit au
+même `409` que le doublon détecté par le service (`SignalementsConcurrentsTest`) ; la
+seconde notification d'une même conversation est refusée, et le service l'abandonne
+sans erreur (`NotificationsConcurrentesTest`). Les règles de la hiérarchie des
+catégories portent sur plusieurs lignes, qu'aucune contrainte ne relie : le service
+verrouille ces lignes (`SELECT … FOR UPDATE`), toujours dans l'ordre croissant des
+identifiants pour éviter l'interblocage, et le second de deux déplacements croisés est
+refusé (`HierarchieConcurrenteTest`). Ces tests entrelacent réellement deux
+transactions ; ils passent sur H2 et sur PostgreSQL 17.
 
 **Pourquoi pas `ShallowEtagHeaderFilter`.** Ce filtre met toute la réponse en
 mémoire et calcule l'ETag *après* l'avoir produite. Les requêtes en base, le rendu
@@ -677,7 +970,7 @@ jeton de concurrence pour les écritures.
 | Aucun état disque | photos en base (`photo_contenu`), envois *multipart* gardés en mémoire (`file-size-threshold` au-dessus de la taille maximale), journaux sur `stdout` | `PhotoTest` |
 | Reverse proxy | `X-Forwarded-*` appliqués pour un mandataire de confiance seulement (`FiltreMandataire`), liens par `linkTo`, `context-path` et port configurables | `ReverseProxyTest`, `FiltreMandataireTest` |
 | Cache en amont | §4 : `304`, `public`/`private`, `Vary` ; aucun cache local à invalider | `EnTetesCacheTest` |
-| Base de données | pool dimensionné par `BDD_POOL`, `open-in-view: false`, aucun verrou pessimiste ; testée sur PostgreSQL 17 | `EcrituresConditionnellesTest`, `PostgresqlTest` |
+| Base de données | pool dimensionné par `BDD_POOL`, `open-in-view: false`, verrouillage optimiste (un seul verrou pessimiste, bref et ordonné, pour la hiérarchie des catégories) ; contraintes vérifiées sur PostgreSQL 17 | `EcrituresConditionnellesTest`, `PostgresqlTest`, `ContraintesModelePostgresqlTest` |
 | Travail hors requête | notifications et courriels produits après validation par un fil dédié ; file vidée à l'arrêt avant la fermeture de la base ; SMTP borné à 5 s | `NotificationsAsynchronesTest`, `ArretNotificationsTest` |
 | Réponses bornées | pagination obligatoire, `max-page-size: 100` | `PaginationTest` |
 | Exploitation | sondes `liveness`/`readiness`, arrêt `graceful`, compression, horloge UTC, métriques (rôle `ADMIN`), journaux JSON (ECS) | `ProfilProductionTest`, `SupervisionTest`, `JournauxProductionTest` |
@@ -686,10 +979,13 @@ jeton de concurrence pour les écritures.
 **Notifications hors de la requête.** Publier, réserver ou écrire un message déclenche
 des notifications, et parfois des courriels. Ils sont produits après la validation de la
 transaction (`@TransactionalEventListener(AFTER_COMMIT)`), par un fil dédié : la réponse
-n'attend ni leur enregistrement ni le serveur SMTP. Ce fil est **unique** : la règle « au
-plus une notification non lue par conversation » n'est vérifiée qu'avant l'insertion,
-sans contrainte en base, et deux fils pourraient la violer ; il conserve aussi l'ordre des
-validations. À l'arrêt, la file est vidée avant la fermeture de la base (30 s au plus).
+n'attend ni leur enregistrement ni le serveur SMTP. Un courriel ne part qu'après la
+validation de la transaction qui enregistre sa notification : une notification refusée
+par la base n'envoie rien. Ce fil est **unique** : il traite les notifications dans
+l'ordre des validations, avec une seule connexion. La règle « au plus une notification
+non lue par conversation » ne dépend pas de lui : la contrainte d'unicité de V7 la
+garantit aussi entre deux instances. À l'arrêt, la file est vidée avant la fermeture de
+la base (30 s au plus).
 
 ```mermaid
 %% tikz: docs/rapport/diagrammes/deploiement.tex | Déploiement : deux instances sans affinité derrière nginx | 0.56
@@ -790,7 +1086,7 @@ en bout, à travers nginx :
 | | Imrane MOUMAD | Ibrahim EL HAOURARI |
 |:--|:--------------------------------------|:--------------------------------------|
 | Socle | première ressource `/annonces` en TDD, historique `git`, fusion des deux branches dans `main` | architecture, domaine et migrations, sécurité sans état, API HAL / HAL-FORMS, requêtes conditionnelles et cache, interface HTML, photos, messagerie, tests fonctionnels, scripts, `docker-compose.prod.yml` et `nginx.conf`, première version de ce rapport |
-| Ajouts | intégration continue (GitHub Actions), notifications par courriel, client en ligne de commande, limitation des tentatives de connexion, réservation d'une annonce pour un bénéficiaire, vérification à deux instances, test de charge et réglage de nginx | audit de fin de projet et correction des vingt défauts relevés |
+| Ajouts | intégration continue (GitHub Actions), notifications par courriel, client en ligne de commande, limitation des tentatives de connexion, réservation d'une annonce pour un bénéficiaire, vérification à deux instances, test de charge et réglage de nginx | audit de fin de projet et correction des vingt défauts relevés ; audit du modèle de données : migrations V6 et V7, catégories, modération, avis, blocages, accusé de lecture, contrôle des photos, tests sur PostgreSQL |
 
 Chaque ajout a été développé sur une branche dédiée, en commençant par les tests
 (rouge, puis vert), puis fusionné dans `main` avec un commit de fusion.
@@ -820,6 +1116,30 @@ démonstration a relevé vingt défauts :
 Les corrections ont été faites sur la branche `feature/audit-qualite`, en commits séparés
 qui contiennent chacun leurs tests (hormis le nettoyage du code et la documentation) ;
 chaque commit compile et passe ses tests.
+
+**Audit du modèle de données.** Une seconde relecture, centrée sur le schéma, a confronté
+chaque règle métier à ce que la base garantit réellement :
+
+- des règles tenues par le seul code Java : destinataire d'une conversation (le donneur
+  du sujet), même donneur pour un lot et ses annonces, bénéficiaire d'une réservation,
+  unicité de la notification de message non lue ;
+- un courriel envoyé depuis la transaction de sa notification, donc avant de savoir si
+  elle serait validée ;
+- `ddl-auto: none` : un écart entre le mapping et le schéma passait inaperçu jusqu'à la
+  première requête fautive ;
+- aucune date de lecture des messages ; des photos contrôlées par leur seule signature, et
+  qu'on pouvait ajouter deux fois ;
+- aucun moyen de suspendre un compte ; ni catégories, ni signalements, ni avis, ni
+  blocages ;
+- les rôles d'un membre chargés d'office (`EAGER`) avec chaque utilisateur lu.
+
+Ont été vérifiés sans changement : BCrypt, empreinte du mot de passe jamais exposée,
+`versionCompte`, `@Version`, ETag et `412`/`409`, transactions, Bean Validation,
+autorisations dans les services. Le nom d'origine des photos n'est pas stocké : aucune
+fonctionnalité ne s'en sert, et il exposerait des noms de fichiers personnels. Le travail
+a été fait sur la branche `feature/modele-donnees`, issue de `feature/audit-qualite`,
+dans le même esprit : une migration et une fonctionnalité par commit, chacune avec ses
+tests, sans modifier les migrations existantes.
 
 **Difficultés et arbitrages.**
 
@@ -879,19 +1199,49 @@ chaque commit compile et passe ses tests.
 - **ETag d'un favori.** En vérifiant les ETag pour l'audit, celui d'un favori s'est
   révélé ne dépendre que du favori : modifier l'annonce intégrée (titre, statut)
   laissait répondre `304` avec une représentation périmée.
+- **Index partiels absents de H2.** « Unique parmi les lignes en attente » s'écrit en
+  PostgreSQL avec un index partiel, que H2 ne connaît pas. Les marqueurs d'unicité (§2)
+  donnent la même garantie aux deux bases, à condition d'écrire les `CHECK` en tenant
+  compte de `NULL`, qui ne les fait jamais échouer.
+- **Données de démonstration insérées après V7.** V900 s'exécute après V7 : la reprise de
+  V7 (date du don, marqueur des notifications non lues) ne s'appliquait pas au jeu de
+  démonstration. V903 la rejoue pour lui, sans modifier aucune migration appliquée.
+- **Doublon refusé dans un écouteur.** La notification refusée par la contrainte
+  d'unicité ne doit ni remonter ni polluer le journal : l'écouteur, qui a sa propre
+  transaction (`REQUIRES_NEW`), l'annule explicitement (`setRollbackOnly`).
+- **PostgreSQL interrompt la transaction après une erreur.** Les tests de contraintes
+  enchaînent des écritures refusées dans une même transaction, ce que H2 accepte et
+  PostgreSQL non. Chaque écriture y est entourée d'un point de sauvegarde
+  (`EcrituresIsolees`), ce qui permet de rejouer les mêmes tests sur les deux bases.
+- **Un test PostgreSQL périmé sans le savoir.** `PostgresqlTest` attendait encore les
+  migrations 1 à 5. Ignoré sans Docker, il ne pouvait pas échouer en local ; il a été
+  corrigé dès sa première exécution avec Docker sur cette branche.
+- **Un test d'ETag vide de sens.** L'ETag d'une page HTML d'un membre connecté dépend de
+  son jeton CSRF. Sans cookie `XSRF-TOKEN`, chaque requête en recevait un nouveau, donc un
+  nouvel ETag : le test passait même quand l'ETag ne tenait plus compte du formulaire
+  d'évaluation. Retirer volontairement le code testé (mutation) l'a montré. Le test rejoue
+  désormais la séquence d'un navigateur, et le même contrôle par mutation a été appliqué
+  aux tests du verrou des catégories (sur H2 et sur PostgreSQL) et du chargement des
+  rôles.
 
 # Tests
 
 | Niveau | Outils | Classes | Tests |
 |:--------------------------------------|:-----------------------------------|------:|------:|
-| unitaires (`unitaire/`) | JUnit 5, Mockito, sans Spring | 25 | 252 |
-| dépôts (`depot/`) | `@DataJpaTest`, H2 + Flyway | 6 | 37 |
-| tranches web (`web/`) | `@WebMvcTest`, `@MockitoBean` | 4 | 52 |
-| fonctionnels (`fonctionnel/`) | `@SpringBootTest`, MockMvc, profil `test` ; Testcontainers (PostgreSQL 17) | 37 | 268 |
-| **total** (`./mvnw verify`) | | **72** | **609** |
+| unitaires (`unitaire/`) | JUnit 5, Mockito, sans Spring | 30 | 288 |
+| dépôts (`depot/`) | `@DataJpaTest`, H2 + Flyway ; Flyway seul (`MigrationV7Test`) ; Testcontainers (PostgreSQL 17) | 13 | 74 |
+| tranches web (`web/`) | `@WebMvcTest`, `@MockitoBean` | 4 | 53 |
+| fonctionnels (`fonctionnel/`) | `@SpringBootTest`, MockMvc, profil `test` ; Testcontainers (PostgreSQL 17) | 47 | 320 |
+| **total** (`./mvnw verify`) | | **94** | **735** |
 
-Sans Docker, les 3 tests de `PostgresqlTest` sont ignorés (`Skipped: 3`) et le build
-reste vert ; la CI GitHub, où Docker est disponible, les exécute.
+Dernière exécution complète, avec Docker : 735 tests, aucun échec, aucun ignoré. Sept classes
+héritent d'une classe de test H2 et rejouent ses tests sur un vrai PostgreSQL 17, soit 24 tests :
+`PostgresqlTest` (qui y ajoute ses propres scénarios), `ContraintesModelePostgresqlTest`,
+`ContraintesIntegritePostgresqlTest`, `MigrationV7PostgresqlTest`,
+`SignalementsConcurrentsPostgresqlTest`, `NotificationsConcurrentesPostgresqlTest` et
+`HierarchieConcurrentePostgresqlTest`.
+Sans Docker, ces 24 tests sont ignorés (`Skipped: 24`) et le build reste vert ; la CI GitHub,
+où Docker est disponible, les exécute.
 
 Traçabilité condensée :
 
@@ -911,13 +1261,22 @@ Traçabilité condensée :
 | client en ligne de commande | `ClientDonsTest`, `CliTest`, `ClientCliBoutEnBoutTest` |
 | notifications hors de la requête, arrêt propre | `NotificationsAsynchronesTest`, `ArretNotificationsTest`, `ConfigurationNotificationsTest` |
 | supervision (métriques, journaux) | `SupervisionTest`, `JournauxProductionTest` |
-| PostgreSQL de production | `PostgresqlTest` |
+| PostgreSQL de production | `PostgresqlTest` et les variantes `…PostgresqlTest` (contraintes, reprise de V7, concurrence) |
+| catégories (hiérarchie, fermeture, recherche) | `CategorieTest`, `CategoriesTest`, `HierarchieConcurrenteTest` |
+| modération (signalements, décision, suspension) | `SignalementTest`, `SignalementsTest`, `SignalementsConcurrentsTest` |
+| avis sur un don effectué | `AvisTest`, `EvaluationsTest` |
+| blocages | `BlocageTest` |
+| contraintes SQL, migrations V6 et V7, correspondance avec Hibernate | `ContraintesModeleTest`, `ContraintesIntegriteTest`, `MigrationV7Test`, `CorrespondanceSchemaTest` |
+| aucune notification ni aucun signalement en double, même en concurrence | `NotificationsConcurrentesTest`, `SignalementsConcurrentsTest` |
+| accusé de lecture daté, colonnes de suivi | `MessagerieTest`, `ColonnesDeSuiviTest` |
+| contenu des photos (en-tête, pixels, doublon) | `EnTeteImageTest`, `PhotoTest` |
+| aucun chargement `EAGER` | `DepotUtilisateurTest` |
 | mandataire de confiance, en-têtes de sécurité, CORS | `FiltreMandataireTest`, `EnTetesSecuriteTest`, `CorsTest` |
 | confirmation des actions irréversibles | `ConfirmationsTest` |
 
-**Couverture** (JaCoCo, rapport dans `target/site/jacoco`) : 93,8 % des lignes et
-79,5 % des branches. `./mvnw verify` échoue si un paquetage `service*` ou `web*`
-descend sous 80 % des lignes ; le plus bas est `web.lot`, à 83,1 %.
+**Couverture** (JaCoCo, rapport dans `target/site/jacoco`) : 94,6 % des lignes et
+80,7 % des branches. `./mvnw verify` échoue si un paquetage `service*` ou `web*`
+descend sous 80 % des lignes ; le plus bas reste `web.lot`, à 83,1 %.
 
 # Limites et évolutions
 
@@ -943,7 +1302,8 @@ descend sous 80 % des lignes ; le plus bas est `web.lot`, à 83,1 %.
 - **Courriels** : `ExpediteurEmail` (Spring Mail, texte brut, lien absolu vers la ressource)
   est activé par `app.notifications.email.actif` ; par défaut, `ExpediteurJournal` se
   contente de journaliser. Notifications et courriels partent d'un fil dédié, après la
-  réponse (§5) ; une panne SMTP est journalisée sans rien annuler. Restent trois limites.
+  réponse (§5), et un courriel seulement une fois sa notification enregistrée ; une panne
+  SMTP est journalisée sans rien annuler. Restent trois limites.
   La file est en mémoire : une notification en attente est perdue si l'instance s'arrête
   brutalement (le rattrapage ne rejoue que les recherches sauvegardées). Un courriel en
   échec n'est pas renvoyé. Le fil étant unique, un serveur SMTP qui ne répond plus
@@ -955,10 +1315,27 @@ descend sous 80 % des lignes ; le plus bas est `web.lot`, à 83,1 %.
   `Referrer-Policy: same-origin` l'empêche de partir vers un autre site, le cookie de
   jeton (`SameSite=Strict`) n'accompagne aucune requête venue d'ailleurs, et le jeton
   CSRF change à chaque connexion.
-- **Supervision** : les métriques se lisent en JSON sur l'actuator, sans export
-  Prometheus ni tableau de bord ; le rôle `ADMIN` ne s'attribue qu'en base.
+- **Supervision et administration** : les métriques se lisent en JSON sur l'actuator,
+  sans export Prometheus ni tableau de bord. Le rôle `ADMIN`, qui donne aussi accès à la
+  modération et aux catégories, ne s'attribue qu'en base.
 - **Temps réel** : flux SSE sur `/moi/notifications/flux`.
-- **Modération** : signalement, modération, évaluation des donneurs.
+- **Modération** : un compte suspendu ne se réactive qu'en base, et ses annonces restent
+  visibles (seul un signalement de chacune les retire). Les administrateurs ne sont pas
+  notifiés des nouveaux signalements : ils consultent la file.
+- **Avis** : définitifs, sans droit de réponse ni modification. Le bénéficiaire d'un don
+  dont l'annonce a été retirée ne la voit plus en HTML : il ne peut l'évaluer que par
+  l'API. Les règles d'un avis (parties du don, don effectué) sont garanties par le code
+  seul (§2).
+- **Concurrence résiduelle** : un message envoyé au moment précis d'un blocage peut
+  passer, le blocage étant vérifié à l'envoi sans verrou. Deux catégories créées au même
+  instant sous des noms qui ne diffèrent que par la casse seraient acceptées toutes les
+  deux : le service compare les noms sans tenir compte de la casse, la contrainte de la
+  base en tient compte.
+- **Photos piégées** : l'en-tête est vérifié, pas l'image entière ; un fichier tronqué
+  après un en-tête valide est accepté, puis s'affiche incomplet.
+- **Index** : `notification.annonce_id` n'est pas indexé. Il ne sert qu'à la suppression
+  en cascade d'une annonce, qui n'a jamais lieu : une annonce est retirée, jamais
+  supprimée.
 - **Recherche plein texte** : index GIN `to_tsvector` sous PostgreSQL (déjà rédigé,
   commenté dans `V1`) à la place des `LIKE`.
 - **Rattrapage multi-instance** : verrou distribué (ShedLock) au lieu d'une seule
